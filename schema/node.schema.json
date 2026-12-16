@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ranlab.invalid/0.1/node.schema.json",
+  "title": "ranlab node package manifest (node.json)",
+  "description": "What a node package declares about itself: how to build and run it, its default interfaces, its stages and its APIs. The lab file decides the real wiring.",
+  "type": "object",
+  "required": ["schemaVersion", "name", "version", "kind"],
+  "additionalProperties": false,
+  "oneOf": [
+    { "required": ["build"], "not": { "required": ["image"] } },
+    { "required": ["image"], "not": { "required": ["build"] } }
+  ],
+  "properties": {
+    "schemaVersion": { "$ref": "common.schema.json#/$defs/schemaVersion" },
+    "name": { "$ref": "common.schema.json#/$defs/name" },
+    "version": { "$ref": "common.schema.json#/$defs/semver" },
+    "kind": {
+      "description": "Only chooses the icon and default UI panels; any node type can use custom.",
+      "enum": ["oru", "odu", "ocu", "smo", "ptp", "orchestrator", "router", "custom"]
+    },
+    "description": { "type": "string" },
+
+    "build": {
+      "type": "object",
+      "required": ["dockerfile"],
+      "additionalProperties": false,
+      "properties": {
+        "dockerfile": { "type": "string", "minLength": 1 },
+        "context": { "type": "string", "default": "." },
+        "args": { "$ref": "common.schema.json#/$defs/stringMap" },
+        "platforms": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["linux/amd64", "linux/arm64"] }
+        }
+      }
+    },
+    "image": {
+      "description": "A prebuilt image reference, used instead of build.",
+      "type": "string",
+      "minLength": 1
+    },
+
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "env": { "$ref": "common.schema.json#/$defs/stringMap" },
+        "capabilities": {
+          "description": "Linux capabilities without the CAP_ prefix. Whether each is allowed is the controller's policy (allowlist), not the schema's.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z_]*$",
+            "not": { "pattern": "^CAP_" },
+            "$comment": "Two rules instead of a (?!CAP_) lookahead: Go's RE2 regex engine has no lookarounds, and these schemas must load in Go too."
+          }
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cpus": { "type": "number", "exclusiveMinimum": 0 },
+            "memoryMiB": { "type": "integer", "minimum": 16 }
+          }
+        }
+      }
+    },
+
+    "interfaces": {
+      "description": "Default ports. A lab link with the same name overrides mode and VLANs.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "mode"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "$ref": "common.schema.json#/$defs/ifname" },
+          "role": {
+            "description": "Free text shown in the UI, e.g. fronthaul, m-plane, ptp.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "mode": { "$ref": "common.schema.json#/$defs/portMode" },
+          "vlan": { "$ref": "common.schema.json#/$defs/vlanId" },
+          "vlans": { "$ref": "common.schema.json#/$defs/vlanList" },
+          "mtu": { "type": "integer", "minimum": 68, "maximum": 9216 }
+        },
+        "if": { "properties": { "mode": { "const": "access" } } },
+        "then": { "required": ["vlan"], "not": { "required": ["vlans"] } },
+        "else": { "required": ["vlans"], "not": { "required": ["vlan"] } }
+      }
+    },
+
+    "sdk": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "language": { "enum": ["cpp", "python", "none"] },
+        "required": {
+          "description": "If true, the node is unhealthy until its SDK says Hello.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+
+    "stages": {
+      "description": "Declared up front so the UI can show each step as pending before the node reports.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
+    },
+
+    "apis": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "protocol", "port"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+          "protocol": { "enum": ["http", "grpc", "netconf"] },
+          "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+          "spec": { "description": "Path to an API spec inside the package.", "type": "string" }
+        }
+      }
+    },
+
+    "health": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["stage", "running"] },
+        "stage": { "type": "string" },
+        "timeoutSec": { "type": "integer", "minimum": 1, "default": 120 }
+      },
+      "if": { "properties": { "type": { "const": "stage" } } },
+      "then": { "required": ["stage"] }
+    },
+
+    "ui": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "icon": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" } }
+    },
+
+    "logging": {
+      "description": "Default log level, sent to the SDK in its Hello reply. A lab can override it per node.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "level": { "$ref": "common.schema.json#/$defs/logLevel", "default": "info" } }
+    },
+
+    "consumes": {
+      "description": "Topics this node accepts through stream routes. A route to it with other topics is rejected.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "common.schema.json#/$defs/topic" }
+    }
+  }
+}

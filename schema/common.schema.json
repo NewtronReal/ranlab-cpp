@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ranlab.invalid/0.1/common.schema.json",
+  "title": "ranlab shared definitions",
+  "description": "Types reused by lab.schema.json and node.schema.json. The .invalid domain is reserved and never resolves: $id is only a name for $ref, not a download URL.",
+  "$defs": {
+    "schemaVersion": {
+      "description": "Version of these schemas. Bump it when a contract changes.",
+      "const": "0.1"
+    },
+    "name": {
+      "description": "Lowercase name for labs, nodes and switches: used in container names, DNS and API paths.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,30}[a-z0-9]$|^[a-z]$"
+    },
+    "ifname": {
+      "description": "Linux interface name: at most 15 characters (IFNAMSIZ is 16 including the terminating NUL).",
+      "type": "string",
+      "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$"
+    },
+    "vlanId": {
+      "description": "802.1Q VLAN ID. 0 means 'priority tag only' and 4095 is reserved, so usable IDs are 1-4094.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4094
+    },
+    "vlanList": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/vlanId" },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "portMode": {
+      "description": "access: one VLAN, frames untagged at the node. trunk: several VLANs, frames tagged at the node.",
+      "enum": ["access", "trunk"]
+    },
+    "logLevel": { "enum": ["debug", "info", "warn", "error"] },
+    "topic": {
+      "description": "Event topics a node can receive through a stream route.",
+      "enum": ["node.status", "node.stage", "node.metric", "node.log", "port.stats", "api.catalog"]
+    },
+    "semver": {
+      "description": "Semantic version MAJOR.MINOR.PATCH with an optional -prerelease.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$"
+    },
+    "stringMap": {
+      "description": "Environment variables or build arguments.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+      "additionalProperties": { "type": "string" }
+    }
+  }
+}

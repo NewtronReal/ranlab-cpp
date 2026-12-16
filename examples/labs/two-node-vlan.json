@@ -1,0 +1,16 @@
+{
+  "schemaVersion": "0.1",
+  "name": "two-node-vlan",
+  "description": "Phase 1 acceptance lab: a and b share VLAN 100, c is alone on VLAN 200. Expect a <-> b ping to work and a -> c to fail.",
+  "switches": [{ "name": "sw0" }],
+  "nodes": [
+    { "name": "a", "image": "alpine:3.20", "command": ["sleep", "infinity"] },
+    { "name": "b", "image": "alpine:3.20", "command": ["sleep", "infinity"] },
+    { "name": "c", "image": "alpine:3.20", "command": ["sleep", "infinity"] }
+  ],
+  "links": [
+    { "node": "a", "iface": "eth1", "switch": "sw0", "mode": "access", "vlan": 100 },
+    { "node": "b", "iface": "eth1", "switch": "sw0", "mode": "access", "vlan": 100 },
+    { "node": "c", "iface": "eth1", "switch": "sw0", "mode": "access", "vlan": 200 }
+  ]
+}

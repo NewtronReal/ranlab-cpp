@@ -1,0 +1,2 @@
+{ "schemaVersion": "0.1", "name": "log-smo", "version": "0.1.0-dev", "kind": "smo", "image": "ghcr.io/example/smo:0.1",
+  "consumes": ["node.log", "node.stage"], "logging": { "level": "debug" }, "health": { "type": "running" } }

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "0.1",
+  "name": "fh-smoke",
+  "description": "PTP grandmaster, O-DU and O-RU on a shared fronthaul trunk, with M-Plane on its own VLAN.",
+  "switches": [{ "name": "sw0", "driver": "linux-bridge" }],
+  "nodes": [
+    { "name": "gm", "package": "ptp-gm@1.0.0" },
+    { "name": "du1", "package": "dummy-odu@0.3.0" },
+    { "name": "ru1", "package": "dummy-oru@1.2.0", "logging": { "level": "debug" } }
+  ],
+  "links": [
+    { "node": "gm", "iface": "ptp0", "switch": "sw0", "mode": "access", "vlan": 300 },
+    { "node": "du1", "iface": "fh0", "switch": "sw0", "mode": "trunk", "vlans": [100, 101, 300], "mtu": 9000 },
+    { "node": "ru1", "iface": "fh0", "switch": "sw0", "mode": "trunk", "vlans": [100, 101, 300], "mtu": 9000 },
+    { "node": "du1", "iface": "mp0", "switch": "sw0", "mode": "access", "vlan": 200 },
+    { "node": "ru1", "iface": "mp0", "switch": "sw0", "mode": "access", "vlan": 200 }
+  ],
+  "impairments": [
+    { "node": "ru1", "iface": "fh0", "delayUs": 50, "jitterUs": 5, "lossPct": 0 }
+  ],
+  "streams": [
+    {
+      "name": "ru-alarms-to-du",
+      "from": { "nodes": ["ru1"], "topics": ["node.log", "node.stage"] },
+      "filter": { "minLevel": "warn" },
+      "to": { "node": "du1" }
+    }
+  ]
+}

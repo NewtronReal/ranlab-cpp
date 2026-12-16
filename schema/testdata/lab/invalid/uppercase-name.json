@@ -1,0 +1,1 @@
+{ "schemaVersion": "0.1", "switches": [{ "name": "sw0" }], "name": "MyLab", "nodes": [{ "name": "a", "image": "alpine:3.20" }] }

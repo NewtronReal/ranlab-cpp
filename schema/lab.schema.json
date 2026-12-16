@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ranlab.invalid/0.1/lab.schema.json",
+  "title": "ranlab lab file",
+  "description": "Desired state of one lab: switches, nodes, the links between them, impairments and stream routes. Cross-references (does link.node exist?) are checked by the controller, not here.",
+  "type": "object",
+  "required": ["schemaVersion", "name", "switches", "nodes"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "$ref": "common.schema.json#/$defs/schemaVersion" },
+    "name": { "$ref": "common.schema.json#/$defs/name" },
+    "description": { "type": "string" },
+
+    "switches": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "$ref": "common.schema.json#/$defs/name" },
+          "driver": { "enum": ["linux-bridge"], "default": "linux-bridge" }
+        }
+      }
+    },
+
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "$ref": "common.schema.json#/$defs/name" },
+          "package": {
+            "description": "A node package as name@version, imported with `ranlab pkg`.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*@(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$"
+          },
+          "image": {
+            "description": "A plain container image, for nodes that need no package (e.g. alpine for ping tests).",
+            "type": "string",
+            "minLength": 1
+          },
+          "command": {
+            "description": "Overrides the image's command. Only with image; packages declare their own.",
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "env": { "$ref": "common.schema.json#/$defs/stringMap" },
+          "logging": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": { "level": { "$ref": "common.schema.json#/$defs/logLevel" } }
+          }
+        },
+        "oneOf": [
+          { "required": ["package"], "not": { "anyOf": [{ "required": ["image"] }, { "required": ["command"] }] } },
+          { "required": ["image"], "not": { "required": ["package"] } }
+        ]
+      }
+    },
+
+    "links": {
+      "description": "One entry per node port. The link's ID in the API is \"<node>:<iface>\".",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["node", "iface", "switch", "mode"],
+        "additionalProperties": false,
+        "properties": {
+          "node": { "$ref": "common.schema.json#/$defs/name" },
+          "iface": { "$ref": "common.schema.json#/$defs/ifname" },
+          "switch": { "$ref": "common.schema.json#/$defs/name" },
+          "mode": { "$ref": "common.schema.json#/$defs/portMode" },
+          "vlan": { "$ref": "common.schema.json#/$defs/vlanId" },
+          "vlans": { "$ref": "common.schema.json#/$defs/vlanList" },
+          "mtu": { "type": "integer", "minimum": 68, "maximum": 9216, "default": 1500 },
+          "state": { "enum": ["up", "down"], "default": "up" }
+        },
+        "if": { "properties": { "mode": { "const": "access" } } },
+        "then": { "required": ["vlan"], "not": { "required": ["vlans"] } },
+        "else": { "required": ["vlans"], "not": { "required": ["vlan"] } }
+      }
+    },
+
+    "impairments": {
+      "description": "tc netem settings on the host side of a node port.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["node", "iface"],
+        "additionalProperties": false,
+        "minProperties": 3,
+        "properties": {
+          "node": { "$ref": "common.schema.json#/$defs/name" },
+          "iface": { "$ref": "common.schema.json#/$defs/ifname" },
+          "delayUs": { "type": "integer", "minimum": 0 },
+          "jitterUs": { "type": "integer", "minimum": 0 },
+          "lossPct": { "type": "number", "minimum": 0, "maximum": 100 },
+          "rateMbit": { "type": "number", "exclusiveMinimum": 0 }
+        },
+        "dependentRequired": { "jitterUs": ["delayUs"] }
+      }
+    },
+
+    "streams": {
+      "description": "Routes that deliver other nodes' events to a node over its agent socket. See docs/design/streams.md.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "from", "to"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "$ref": "common.schema.json#/$defs/name" },
+          "from": {
+            "type": "object",
+            "required": ["nodes", "topics"],
+            "additionalProperties": false,
+            "properties": {
+              "nodes": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": { "$ref": "common.schema.json#/$defs/name" }
+              },
+              "topics": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": { "$ref": "common.schema.json#/$defs/topic" }
+              }
+            }
+          },
+          "filter": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": { "minLevel": { "$ref": "common.schema.json#/$defs/logLevel" } }
+          },
+          "to": {
+            "type": "object",
+            "required": ["node"],
+            "additionalProperties": false,
+            "properties": { "node": { "$ref": "common.schema.json#/$defs/name" } }
+          },
+          "maxRatePerSec": { "type": "integer", "minimum": 1, "maximum": 100000, "default": 200 }
+        }
+      }
+    }
+  }
+}

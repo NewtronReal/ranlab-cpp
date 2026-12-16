@@ -10,9 +10,9 @@ export CGO_ENABLED := 0
 
 BINARIES := ranlab
 
-.PHONY: all build test fmt fmt-check vet lint clean help
+.PHONY: all build test fmt fmt-check vet schema-check clean help
 
-all: fmt-check vet test build ## Everything CI runs
+all: fmt-check vet schema-check test build ## Everything CI runs
 
 build: ## Build all binaries into bin/
 	@mkdir -p bin
@@ -32,6 +32,9 @@ fmt-check: ## Fail if any Go file is not gofmt-clean
 
 vet: ## Static checks
 	go vet ./...
+
+schema-check: ## Validate schemas, examples and schema test fixtures
+	python3 -I scripts/validate-schemas.py
 
 clean: ## Remove build output
 	rm -rf bin/

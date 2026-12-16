@@ -1,0 +1,1 @@
+{ "schemaVersion": "0.1", "name": "n", "version": "1.0.0", "kind": "custom", "image": "x", "interfaces": [{ "name": "fh0", "mode": "access", "vlan": 100, "mtu": 10000 }] }

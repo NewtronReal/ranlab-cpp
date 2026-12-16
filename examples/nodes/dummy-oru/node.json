@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "0.1",
+  "name": "dummy-oru",
+  "version": "1.2.0",
+  "kind": "oru",
+  "description": "Simulated O-RU for fronthaul and M-Plane tests",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "context/",
+    "args": { "BUILD_TYPE": "debug" },
+    "platforms": ["linux/amd64", "linux/arm64"]
+  },
+  "runtime": {
+    "command": ["/usr/bin/oru-sim", "--config", "/etc/oru.yaml"],
+    "env": { "LOG_LEVEL": "info" },
+    "capabilities": ["NET_RAW"],
+    "resources": { "cpus": 1.0, "memoryMiB": 512 }
+  },
+  "interfaces": [
+    { "name": "fh0", "role": "fronthaul", "mode": "trunk", "vlans": [100, 101], "mtu": 9000 },
+    { "name": "mp0", "role": "m-plane", "mode": "access", "vlan": 200 }
+  ],
+  "sdk": { "language": "python", "required": true },
+  "stages": ["boot", "netconf-up", "ptp-locked", "carrier-active"],
+  "apis": [
+    { "name": "m-plane", "protocol": "netconf", "port": 830 },
+    { "name": "debug", "protocol": "http", "port": 8080, "spec": "apis/openapi.yaml" }
+  ],
+  "health": { "type": "stage", "stage": "carrier-active", "timeoutSec": 120 },
+  "ui": { "icon": "radio" },
+  "logging": { "level": "info" }
+}
