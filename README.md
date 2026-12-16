@@ -538,7 +538,7 @@ A good first real workload for Phases 2–4 is the official O-RAN SC simulated O
 ### Open decisions
 
 - [ ] Project name and package extension
-- [ ] Go or Python for the controller (this spec assumes Go)
+- [x] Go or Python for the controller: **Go** ([ADR 0001](docs/adr/0001-go-controller.md))
 - [ ] `lab.json` only, or YAML accepted as well
 - [ ] Linux bridge only in v1, or OVS from the start
 - [ ] Whether M-Plane defaults to its own VLAN on the switch or to the management network
