@@ -203,7 +203,13 @@ Treat every package as untrusted input.
 }
 ```
 
-Schema: `schema/lab.schema.json`. Secrets such as NETCONF credentials for probing go in a separate `secrets` block or file. They never go in packages.
+A node uses either `package` (a `.rlpkg` imported with `ranlab pkg`) or `image` (a plain container image, optionally with `command`). Plain images keep simple labs, such as the Phase 1 ping test, independent of the package system.
+
+```json
+{ "name": "a", "image": "alpine:3.20", "command": ["sleep", "infinity"] }
+```
+
+Schema: `schema/lab.schema.json`, with shared types in `schema/common.schema.json`. Secrets such as NETCONF credentials for probing go in a separate `secrets` block or file. They never go in packages.
 
 ---
 
@@ -223,7 +229,7 @@ Docker networks don't work for the data plane, for these reasons:
 2. **Wrap the entrypoint.** Run the package command through `ranlab-init`, a tiny entrypoint that waits until every declared interface exists and then `exec`s the real command.
 3. **Find the namespace.** Get the container PID and open `/proc/<pid>/ns/net`.
 4. **Create the veth pair.** Move the peer into the namespace and rename it to the declared name (for example `fh0`). Set the MTU and bring both ends up. Linux interface names can be at most 15 characters, so name the host end with a hash (for example `rl3fa91c02`) and store the mapping.
-5. **Attach to the bridge.** Attach the host end to `rlbr-<lab>`, which is created with `vlan_filtering 1`, and remove default VLAN 1 from the port.
+5. **Attach to the bridge.** Attach the host end to the lab's bridge, which is created with `vlan_filtering 1`, and remove default VLAN 1 from the port. The bridge is named `rlbr-` plus an 8-character hash of the lab and switch name (for example `rlbr-7c1e04aa`), because `rlbr-<lab>` would exceed the 15-character limit for most lab names.
 6. **Set VLAN membership.**
    - An access port gets `vid <N> pvid untagged`. The node sees untagged frames.
    - A trunk port gets each VLAN tagged. The node creates its own `fh0.100` subinterfaces.
