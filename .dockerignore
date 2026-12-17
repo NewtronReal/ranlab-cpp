@@ -1,0 +1,16 @@
+# Image builds send only what they COPY. Everything else stays out of the context.
+*
+!controller/pyproject.toml
+!controller/README.md
+!controller/src/
+!schema/*.schema.json
+!init/ranlab-init.c
+!netd/
+!web/
+!docker/
+!scripts/fake-netd.py
+netd/build*
+web/node_modules
+web/dist
+web/tsconfig.tsbuildinfo
+**/__pycache__
