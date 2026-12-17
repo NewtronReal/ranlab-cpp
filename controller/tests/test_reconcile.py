@@ -44,10 +44,11 @@ class FakeRuntime:
 class FakeNetd:
     """Records requests, checks each against proto/netd.schema.json, remembers state."""
 
-    def __init__(self, fail_hello: bool = False) -> None:
+    def __init__(self, fail_hello: bool = False, caps: bool = True) -> None:
         self.requests: list[dict] = []
         self.existing: set[str] = set()
         self.fail_hello = fail_hello
+        self.caps = caps
 
     def _record(self, op, **args):
         req = {"id": len(self.requests) + 1, "op": op, "args": args}
@@ -59,7 +60,8 @@ class FakeNetd:
         self._record("hello")
         if self.fail_hello:
             raise reconcile_error()
-        return {"protocol": 1}
+        c = self.caps
+        return {"protocol": 1, "capabilities": {"net_admin": c, "sys_admin": c, "sys_ptrace": c}}
 
     def ensure_switch(self, lab, switch):
         self._record("ensure_switch", lab=lab, switch=switch)
@@ -152,6 +154,14 @@ def test_no_netd_means_no_containers(two_node):
     assert rt.calls == []  # failed before touching Docker
 
 
+def test_unprivileged_netd_fails_before_docker_with_the_fix(two_node):
+    rt = FakeRuntime()
+    with pytest.raises(Exception, match="CAP_NET_ADMIN, CAP_SYS_ADMIN, CAP_SYS_PTRACE") as e:
+        reconcile.up(two_node, rt, FakeNetd(caps=False))
+    assert "setcap cap_net_admin,cap_sys_admin,cap_sys_ptrace+ep" in str(e.value)
+    assert rt.calls == []
+
+
 def test_trunk_and_access_requests_match_the_protocol(trunk_lab):
     nd = FakeNetd()
     reconcile.up(trunk_lab, FakeRuntime(), nd)  # every request is schema-checked
@@ -208,6 +218,26 @@ def test_protocol_schema_is_valid():
 def test_wrap_command():
     assert wrap_command([], ("true",)) == ("--", "true")
     assert wrap_command(["fh0", "mp0"], ("a", "b")) == ("-w", "fh0", "-w", "mp0", "--", "a", "b")
+
+
+def test_init_binary_path_is_made_absolute(monkeypatch, tmp_path):
+    from ranlab_controller.runtime import init
+
+    static = ROOT / "build/init-static/ranlab-init"
+    if not static.exists():
+        pytest.skip("make init-static first")
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setenv("RANLAB_INIT_BINARY", "build/init-static/ranlab-init")
+    found = init.find_init_binary()
+    assert found is not None and found.is_absolute()
+
+
+def test_dynamic_init_binary_is_refused(monkeypatch):
+    from ranlab_controller.runtime import init
+
+    monkeypatch.setenv("RANLAB_INIT_BINARY", shutil.which("sh") or "/bin/sh")
+    with pytest.raises(init.InitBinaryError, match="dynamically linked"):
+        init.find_init_binary()
 
 
 def test_static_elf_detection():

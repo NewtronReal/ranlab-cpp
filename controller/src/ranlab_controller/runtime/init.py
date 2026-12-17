@@ -53,10 +53,14 @@ def is_static_elf(path: Path) -> bool:
 
 
 def find_init_binary() -> Path | None:
-    """RANLAB_INIT_BINARY if set (must exist and be static), else the repo build, else None."""
+    """RANLAB_INIT_BINARY if set (must exist and be static), else the repo build, else None.
+
+    The path is always made absolute: Docker treats a bind-mount source without a
+    leading "/" as the name of a volume, not as a file.
+    """
     explicit = os.environ.get("RANLAB_INIT_BINARY")
     if explicit:
-        p = Path(explicit)
+        p = Path(explicit).resolve()
         if not p.is_file():
             raise InitBinaryError(f"RANLAB_INIT_BINARY={explicit} does not exist")
         if not is_static_elf(p):
@@ -67,7 +71,7 @@ def find_init_binary() -> Path | None:
         return p
     for p in _CANDIDATES:
         if p.is_file() and is_static_elf(p):
-            return p
+            return p.resolve()
     return None
 
 

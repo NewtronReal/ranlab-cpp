@@ -4,7 +4,8 @@
 is "ensure", never "create". Running it twice does nothing the second time,
 and running it after a crash halfway finishes the job. The steps, in order:
 
-1. Ask netd ``hello`` first, so a missing netd fails before any container starts.
+1. Ask netd ``hello`` first, so a missing or under-privileged netd fails before
+   any container starts.
 2. Management network, then one container per node (we need their PIDs).
 3. Switches (bridges), then ports: veth into the node's namespace, attached to
    the switch, with its VLANs and state.
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from .lab.models import Lab, Link
+from .netd import NetdUnavailable
 from .runtime import ContainerSpec, NodeContainer, container_spec
 
 
@@ -35,6 +37,23 @@ class Netd(Protocol):
     def ensure_switch(self, lab: str, switch: str) -> dict[str, Any]: ...
     def ensure_port(self, **args: Any) -> dict[str, Any]: ...
     def teardown(self, lab: str) -> list[str]: ...
+
+
+# What netd needs: NET_ADMIN to change links, SYS_ADMIN for setns() into a node,
+# SYS_PTRACE to open /proc/<pid>/ns/net of a container's (root-owned) process.
+REQUIRED_CAPABILITIES = ("net_admin", "sys_admin", "sys_ptrace")
+
+
+def check_capabilities(hello: dict[str, Any]) -> None:
+    caps = hello.get("capabilities", {})
+    missing = [c for c in REQUIRED_CAPABILITIES if not caps.get(c)]
+    if missing:
+        names = ", ".join("CAP_" + c.upper() for c in missing)
+        raise NetdUnavailable(
+            f"ranlab-netd is running without {names}. Run it as root, or give the binary "
+            "the capabilities once: sudo setcap "
+            "cap_net_admin,cap_sys_admin,cap_sys_ptrace+ep <path to ranlab-netd>"
+        )
 
 
 @dataclass
@@ -70,7 +89,7 @@ def port_args(lab: Lab, link: Link, pid: int) -> dict[str, Any]:
 
 def up(lab: Lab, runtime: Runtime, netd: Netd, init_binary: Path | None = None) -> UpReport:
     report = UpReport()
-    netd.hello()
+    check_capabilities(netd.hello())
     runtime.ensure_network(lab.name)
     pids: dict[str, int] = {}
     for node in lab.nodes:
