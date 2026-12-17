@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { COLUMN, formatRate, nodeHealth, toGraph } from "../src/topology/graph";
+import { COLUMN, formatRate, handleTop, nodeHealth, toGraph } from "../src/topology/graph";
 import { topology } from "./topology";
 
 describe("toGraph", () => {
@@ -21,8 +21,34 @@ describe("toGraph", () => {
     const { edges } = toGraph(trunk);
     expect(edges.map((e) => e.label)).toEqual(["eth1 · VLAN 100", "eth1 · VLAN 100", "eth1 · trunk 100,200"]);
     const a = edges[0]!;
-    expect([a.source, a.sourceHandle, a.target, a.targetHandle]).toEqual(["node:a", "right", "switch:sw0", "left"]);
-    expect([edges[1]!.sourceHandle, edges[1]!.targetHandle]).toEqual(["left", "right"]); // b sits right
+    expect([a.source, a.sourceHandle, a.target, a.targetHandle]).toEqual(["node:a", "port-0", "switch:sw0", "left-0"]);
+    expect([edges[1]!.sourceHandle, edges[1]!.targetHandle]).toEqual(["port-0", "right-0"]); // b sits right
+    expect(edges[2]!.targetHandle).toBe("left-1"); // c is below a, so below it on the switch
+  });
+
+  it("gives parallel links their own handles at both ends, so they don't overlap", () => {
+    // fh-smoke's shape: a node with a fronthaul trunk and a management port, both
+    // on sw0. One pair of handles would draw both edges (and labels) on top of
+    // each other.
+    const t = topology("deployed");
+    const mgmt = { ...t.links[0]!, id: "a:mp0", iface: "mp0", vlan: 200 };
+    t.links = [t.links[0]!, mgmt, t.links[1]!, t.links[2]!];
+    const { nodes, edges } = toGraph(t);
+    const byId = Object.fromEntries(edges.map((e) => [e.id, [e.sourceHandle, e.targetHandle]]));
+    expect(byId["link:a:eth1"]).toEqual(["port-0", "left-0"]);
+    expect(byId["link:a:mp0"]).toEqual(["port-1", "left-1"]);
+    expect(byId["link:c:eth1"]).toEqual(["port-0", "left-2"]);
+    expect(byId["link:b:eth1"]).toEqual(["port-0", "right-0"]);
+    const data = (id: string) => nodes.find((n) => n.id === id)!.data;
+    expect(data("node:a")).toMatchObject({ ports: 2 });
+    expect(data("switch:sw0")).toMatchObject({ left: 3, right: 1 });
+    // Every handle an edge names exists on its node.
+    for (const e of edges) {
+      expect(Number(e.sourceHandle!.split("-")[1])).toBeLessThan(data(e.source).ports as number);
+      const [side, i] = e.targetHandle!.split("-");
+      expect(Number(i)).toBeLessThan(data(e.target)[side!] as number);
+    }
+    expect([handleTop(0, 1), handleTop(0, 2), handleTop(1, 2)]).toEqual(["50%", `${100 / 3}%`, `${200 / 3}%`]);
   });
 
   it("colours by status", () => {

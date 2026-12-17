@@ -11,14 +11,28 @@ import {
 } from "@xyflow/react";
 import { useMemo } from "react";
 
-import { toGraph, type LabNodeData, type PortRate, type SwitchData, type Topology } from "./graph";
+import {
+  handleTop,
+  toGraph,
+  type LabNodeData,
+  type PortRate,
+  type SwitchData,
+  type Topology,
+} from "./graph";
 
 function LabNode({ data }: NodeProps) {
   const d = data as LabNodeData;
   return (
     <div className={`topo-node ${d.health}`} data-testid={`node-${d.name}`}>
-      <Handle type="source" position={Position.Left} id="left" />
-      <Handle type="source" position={Position.Right} id="right" />
+      {Array.from({ length: Math.max(d.ports, 1) }, (_, i) => (
+        <Handle
+          key={i}
+          type="source"
+          id={`port-${i}`}
+          position={d.side === "left" ? Position.Right : Position.Left}
+          style={{ top: handleTop(i, d.ports) }}
+        />
+      ))}
       <span className={`dot ${d.health}`} aria-label={d.health} />
       <a className="nodrag" href={`#/labs/${encodeURIComponent(d.lab)}/nodes/${encodeURIComponent(d.name)}`}>
         <strong>{d.name}</strong>
@@ -32,8 +46,17 @@ function SwitchNode({ data }: NodeProps) {
   const d = data as SwitchData;
   return (
     <div className={`topo-switch ${d.health}`} data-testid={`switch-${d.name}`}>
-      <Handle type="target" position={Position.Left} id="left" />
-      <Handle type="target" position={Position.Right} id="right" />
+      {(["left", "right"] as const).flatMap((side) =>
+        Array.from({ length: d[side] }, (_, i) => (
+          <Handle
+            key={`${side}-${i}`}
+            type="target"
+            id={`${side}-${i}`}
+            position={side === "left" ? Position.Left : Position.Right}
+            style={{ top: handleTop(i, d[side]) }}
+          />
+        )),
+      )}
       <strong>{d.name}</strong>
       <div className="small muted">{d.bridge ?? "not created"}</div>
     </div>

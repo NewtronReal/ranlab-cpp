@@ -24,15 +24,24 @@ export interface LabNodeData extends Record<string, unknown> {
   detail: string; // image or package
   health: Health;
   side: "left" | "right";
+  ports: number; // one handle per port, spread along the side facing the switches
 }
 
 export interface SwitchData extends Record<string, unknown> {
   name: string;
   bridge: string | null;
   health: Health;
+  left: number; // handles on each side: one per link arriving there
+  right: number;
 }
 
-export const COLUMN = 360;
+// Where along a side handle i of n sits, as a CSS top: spread evenly, so two
+// links between the same node and switch are two curves, with two labels.
+export function handleTop(i: number, n: number): string {
+  return `${(100 * (i + 1)) / (n + 1)}%`;
+}
+
+export const COLUMN = 460; // room for a trunk label with rates between a node and its switch
 export const ROW = 130;
 
 // How a lab node is doing, derived from the lab's status and its container.
@@ -77,8 +86,9 @@ export function toGraph(
     id: `switch:${s.name}`,
     type: "switch",
     position: { x: COLUMN, y: switchY(i) },
-    data: { name: s.name, bridge: s.bridge, health: presentHealth(topo.status, s.present) },
+    data: { name: s.name, bridge: s.bridge, health: presentHealth(topo.status, s.present), left: 0, right: 0 },
   }));
+  const linksOf = (node: string) => topo.links.filter((l) => l.node === node);
   topo.nodes.forEach((n, i) => {
     const side = i % 2 === 0 ? "left" : "right";
     nodes.push({
@@ -91,10 +101,26 @@ export function toGraph(
         detail: n.package ?? n.image ?? "",
         health: nodeHealth(topo.status, n.container?.running),
         side,
+        ports: linksOf(n.name).length,
       } satisfies LabNodeData,
     });
   });
   const sideOf = new Map(nodes.map((n) => [n.id, (n.data as Partial<LabNodeData>).side]));
+  const rowOf = new Map(nodes.map((n) => [n.id, n.position.y]));
+  // Switch-side handles, per side, ordered top to bottom by the far end (node row,
+  // then port), so the curves fan out without crossing.
+  const arrival = new Map<string, number>(); // link id -> index on its switch side
+  for (const sw of topo.switches) {
+    for (const side of ["left", "right"] as const) {
+      const here = topo.links
+        .filter((l) => l.switch === sw.name && sideOf.get(`node:${l.node}`) === side)
+        .map((l) => ({ l, y: rowOf.get(`node:${l.node}`) ?? 0, port: linksOf(l.node).indexOf(l) }))
+        .sort((a, b) => a.y - b.y || a.port - b.port);
+      here.forEach(({ l }, i) => arrival.set(l.id, i));
+      const data = nodes.find((n) => n.id === `switch:${sw.name}`)!.data as SwitchData;
+      data[side] = here.length;
+    }
+  }
   const edges: Edge[] = topo.links.map((l) => {
     const down = l.state === "down" || (l.present && !l.up);
     const health: Health = down ? "bad" : presentHealth(topo.status, l.present);
@@ -104,9 +130,9 @@ export function toGraph(
       id: `link:${l.id}`,
       // Edges point from the node towards the switch, leaving on the facing side.
       source: `node:${l.node}`,
-      sourceHandle: left ? "right" : "left",
+      sourceHandle: `port-${linksOf(l.node).indexOf(l)}`,
       target: `switch:${l.switch}`,
-      targetHandle: left ? "left" : "right",
+      targetHandle: `${left ? "left" : "right"}-${arrival.get(l.id) ?? 0}`,
       label: [`${l.iface} · ${vlanLabel(l)}`, impairmentLabel(l.impairment), rate]
         .filter(Boolean)
         .join(" · "),
