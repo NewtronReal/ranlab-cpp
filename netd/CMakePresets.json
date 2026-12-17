@@ -1,0 +1,26 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "dev",
+      "displayName": "Debug build with ASan + UBSan",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/../build/netd-dev",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "RANLAB_SANITIZE": "ON" }
+    },
+    {
+      "name": "release",
+      "displayName": "Optimised build",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/../build/netd-release",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "RANLAB_TESTS": "OFF" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "dev", "configurePreset": "dev" },
+    { "name": "release", "configurePreset": "release" }
+  ],
+  "testPresets": [
+    { "name": "dev", "configurePreset": "dev", "output": { "outputOnFailure": true } }
+  ]
+}
