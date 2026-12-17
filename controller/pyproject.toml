@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ranlab-controller"
-version = "0.1.0.dev0"
+version = "0.5.0"
 description = "ranlab API service and CLI: loads labs, drives Docker and ranlab-netd, serves REST and WebSocket."
 readme = "README.md"
 license = "Apache-2.0"

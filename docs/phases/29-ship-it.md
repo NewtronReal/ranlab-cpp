@@ -163,7 +163,7 @@ controller's `pyproject.toml`, its `__init__.py` (which `/health` reports), and
 
 `scripts/check-version.py` maps the semver tag to the PEP 440 spelling
 (`1.2.3-rc.1` → `1.2.3rc1`) and refuses a release where any file disagrees.
-Today's tree says `0.1.0.dev0`, so `v0.1.0` would be refused until Phase 30
+At the end of Phase 29 the tree said `0.1.0.dev0`, so `v0.1.0` would be refused until Phase 30
 bumps it. That is the point.
 
 - **Multi-arch:** `docker/setup-qemu-action` registers QEMU binfmt handlers.
