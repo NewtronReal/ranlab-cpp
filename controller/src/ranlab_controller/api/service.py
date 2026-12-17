@@ -15,6 +15,7 @@ Different labs proceed in parallel.
 
 from __future__ import annotations
 
+import json
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
@@ -27,7 +28,10 @@ from ..lab.models import Lab
 from ..netd import NetdError, NetdUnavailable
 from ..runtime import RuntimeError_
 from ..state import LabStatus, StoredLab
-from .errors import Conflict, NotFound, Unavailable, Upstream
+from .errors import Conflict, Invalid, NotFound, Unavailable, Upstream
+
+LINK_FIELDS = ("switch", "mode", "vlan", "vlans", "state")
+IMPAIRMENT_FIELDS = ("delayUs", "jitterUs", "lossPct", "rateMbit")
 
 
 class LabStore(Protocol):
@@ -150,6 +154,51 @@ class LabService:
             self._store.delete(name)
         self._events.publish("lab.status", name, None, {"status": "deleted", "error": None})
 
+    # -- runtime changes -----------------------------------------------------------
+
+    def patch_link(self, name: str, link_id: str, patch: dict[str, Any]) -> dict[str, Any]:
+        """Change one link: its switch, VLANs, state, impairment. The lab definition
+        changes first, through the same checks as a new lab file; if the lab is
+        deployed the port then follows (ensure_port and ensure_impairment, both
+        idempotent), without touching anything else. Capture keeps running: the
+        host port keeps its name."""
+        with self._busy(name):
+            stored = self.get(name)
+            if stored.status in (LabStatus.DEPLOYING, LabStatus.DESTROYING):
+                raise Conflict(f"lab {name!r} is {stored.status}")
+            lab = _patched(stored.lab, link_id, patch)
+            link = next(li for li in lab.links if li.id == link_id)
+            applied = changed = False
+            if stored.status == LabStatus.DEPLOYED:
+                containers = {c.node: c for c in self._runtime().list_lab(name)}
+                c = containers.get(link.node)
+                if c is None or c.pid <= 0:
+                    raise Conflict(f"node {link.node!r} is not running; redeploy the lab")
+                try:
+                    with self._netd() as netd:
+                        r1 = netd.ensure_port(**reconcile.port_args(lab, link, c.pid))
+                        r2 = netd.ensure_impairment(**reconcile.impairment_args(lab, link))
+                except Exception as e:
+                    raise _translate(e) from e
+                applied, changed = True, bool(r1["changed"] or r2["changed"])
+            stored.lab = lab
+            stored.updated = datetime.now(UTC)
+            self._store.put(stored)
+        result = {
+            "lab": name,
+            "link": link.model_dump(by_alias=True, exclude_none=True, mode="json"),
+            "impairment": impairment_view(lab, link),
+            "applied": applied,
+            "changed": changed,
+        }
+        self._events.publish(
+            "link.changed",
+            name,
+            link.node,
+            {"link": link_id, "patch": patch, "applied": applied, "changed": changed},
+        )
+        return result
+
     # -- deploy / destroy --------------------------------------------------------
 
     def deploy(self, name: str) -> reconcile.UpReport:
@@ -251,6 +300,7 @@ class LabService:
                 "vlans": li.vlans,
                 "mtu": li.mtu,
                 "state": li.state,
+                "impairment": impairment_view(lab, li),
                 "port": port["name"] if port else None,
                 "present": bool(port),
                 "up": bool(port and port["up"]),
@@ -287,6 +337,52 @@ class LabService:
         self._events.publish(
             "lab.status", stored.lab.name, None, {"status": str(status), "error": error}
         )
+
+
+def impairment_view(lab: Lab, link: Any) -> dict[str, Any] | None:
+    """The link's impairment as the API shows it (lab-file names, zeros left
+    out), or None."""
+    imp = reconcile.impairment_args(lab, link)
+    for key in ("lab", "node", "iface"):
+        imp.pop(key)
+    return {_camel(k): v for k, v in imp.items()} or None
+
+
+def _camel(snake: str) -> str:
+    head, *rest = snake.split("_")
+    return head + "".join(w.capitalize() for w in rest)
+
+
+def _patched(lab: Lab, link_id: str, patch: dict[str, Any]) -> Lab:
+    """The lab with one link changed, checked like a new lab file (schema and
+    semantics), so a PATCH can't store what POST would refuse."""
+    from ..lab import LabValidationError, parse
+
+    doc = lab.model_dump(by_alias=True, exclude_none=True, mode="json")
+    entry = next((li for li in doc["links"] if f"{li['node']}:{li['iface']}" == link_id), None)
+    if entry is None:
+        raise NotFound(f"lab {lab.name!r} has no link {link_id!r}")
+    for key in LINK_FIELDS:
+        if key in patch:
+            entry[key] = patch[key]
+    if "mode" in patch:  # changing mode replaces the VLAN fields of the other mode
+        entry.pop("vlans" if patch["mode"] == "access" else "vlan", None)
+    if "impairment" in patch:
+        doc["impairments"] = [
+            i
+            for i in doc.get("impairments", [])
+            if (i["node"], i["iface"]) != (entry["node"], entry["iface"])
+        ]
+        settings = {k: v for k, v in (patch["impairment"] or {}).items() if v}
+        if settings:  # all zero (or null) means none
+            doc["impairments"].append({"node": entry["node"], "iface": entry["iface"], **settings})
+    try:
+        return parse(json.dumps(doc))
+    except LabValidationError as e:
+        raise Invalid(
+            f"the change leaves the lab with {len(e.problems)} problem(s)",
+            problems=[{"path": p.path, "message": p.message} for p in e.problems],
+        ) from e
 
 
 def _translate(e: Exception) -> Exception:

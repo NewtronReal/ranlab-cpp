@@ -880,6 +880,86 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: Service Unavailable
+  /api/v1/labs/{lab}/links/{link}:
+    patch:
+      tags:
+      - labs
+      summary: Patch Link
+      description: 'Change one link at runtime: move it to another switch or VLAN, take it
+
+        down or up, set or clear its impairment (tc netem). The lab definition is
+
+        updated (and checked like a new lab file); a deployed lab''s port follows
+
+        at once, the rest of the lab untouched.'
+      operationId: patch_link_api_v1_labs__lab__links__link__patch
+      parameters:
+      - name: lab
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$
+          description: lab name
+          title: Lab
+        description: lab name
+      - name: link
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?:[a-zA-Z][a-zA-Z0-9_.-]{0,14}$
+          description: node:iface, as in the topology
+          title: Link
+        description: node:iface, as in the topology
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkPatch'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinkPatchResult'
+        '404':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Not Found
+        '409':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Conflict
+        '422':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Unprocessable Content
+        '502':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Bad Gateway
+        '503':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Service Unavailable
   /api/v1/labs/{lab}/nodes/{node}/apis:
     get:
       tags:
@@ -1554,6 +1634,37 @@ components:
       - docker
       - netd
       title: Health
+    ImpairmentSettings:
+      properties:
+        delayUs:
+          type: integer
+          maximum: 60000000.0
+          minimum: 0.0
+          title: Delayus
+          default: 0
+        jitterUs:
+          type: integer
+          maximum: 60000000.0
+          minimum: 0.0
+          title: Jitterus
+          default: 0
+        lossPct:
+          type: number
+          maximum: 100.0
+          minimum: 0.0
+          title: Losspct
+          default: 0
+        rateMbit:
+          type: number
+          maximum: 1000000.0
+          minimum: 0.0
+          title: Ratembit
+          description: 0 = no rate limit
+          default: 0
+      additionalProperties: false
+      type: object
+      title: ImpairmentSettings
+      description: tc netem on the port's host end (traffic going to the node); lab-file units.
     InvokeRequest:
       properties:
         kind:
@@ -1684,6 +1795,86 @@ components:
       - links
       - updated
       title: LabSummary
+    LinkPatch:
+      properties:
+        switch:
+          anyOf:
+          - type: string
+            pattern: ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$
+          - type: 'null'
+          title: Switch
+        mode:
+          anyOf:
+          - type: string
+            enum:
+            - access
+            - trunk
+          - type: 'null'
+          title: Mode
+        vlan:
+          anyOf:
+          - type: integer
+            maximum: 4094.0
+            minimum: 1.0
+          - type: 'null'
+          title: Vlan
+          description: access ports
+        vlans:
+          anyOf:
+          - items:
+              type: integer
+            type: array
+          - type: 'null'
+          title: Vlans
+          description: trunk ports
+        state:
+          anyOf:
+          - type: string
+            enum:
+            - up
+            - down
+          - type: 'null'
+          title: State
+        impairment:
+          anyOf:
+          - $ref: '#/components/schemas/ImpairmentSettings'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      title: LinkPatch
+      description: 'Only the fields given change. ``impairment: null`` (or all zero) removes it.'
+    LinkPatchResult:
+      properties:
+        lab:
+          type: string
+          title: Lab
+        link:
+          additionalProperties: true
+          type: object
+          title: Link
+          description: the link as the lab file now has it
+        impairment:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Impairment
+        applied:
+          type: boolean
+          title: Applied
+          description: true when the lab is deployed and the port followed
+        changed:
+          type: boolean
+          title: Changed
+          description: whether the port actually changed (read back first)
+      type: object
+      required:
+      - lab
+      - link
+      - impairment
+      - applied
+      - changed
+      title: LinkPatchResult
     NodeContainerState:
       properties:
         name:
@@ -2004,6 +2195,13 @@ components:
         state:
           type: string
           title: State
+        impairment:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Impairment
+          description: tc netem settings (delayUs, jitterUs, lossPct, rateMbit; zeros left out)
         port:
           anyOf:
           - type: string
@@ -2027,6 +2225,7 @@ components:
       - vlans
       - mtu
       - state
+      - impairment
       - port
       - present
       - up

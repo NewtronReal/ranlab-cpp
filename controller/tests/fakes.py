@@ -45,6 +45,8 @@ class FakeNetd:
     def __init__(self) -> None:
         self.links: dict[str, dict[str, Any]] = {}
         self.captures: dict[str, dict[str, str]] = {}  # alias -> lab/node/iface
+        self.impairments: dict[str, dict[str, Any]] = {}  # alias -> netem settings
+        self.requests: list[dict[str, Any]] = []  # fabric changes asked for, in order
         self.stats: dict[str, dict[str, Any]] = {}  # alias -> counters a test sets
         self.pcap: dict[str, list[bytes]] = {}  # alias -> ring segments a test sets
         self.open_fds: list[tuple[int, int]] = []  # (fd, inode) handed out, for leak checks
@@ -73,18 +75,34 @@ class FakeNetd:
         return {"name": self.links[alias]["name"], "changed": changed}
 
     def ensure_port(self, **a: Any) -> dict[str, Any]:
+        self.requests.append({"op": "ensure_port", "args": a})
         if self.fail_ports_with:
             raise NetdError("ensure_port", self.fail_ports_with, 1, "refused by fake")
         alias = f"ranlab:{a['lab']}/{a['node']}/{a['iface']}"
-        changed = alias not in self.links
-        self.links.setdefault(
-            alias, {"name": f"rl{a['node']}{a['iface']}", "alias": alias, "up": a["state"] == "up"}
-        )
+        # Like netd: made exactly as asked (switch, VLANs, state); changed if anything differed.
+        wiring = {k: a.get(k) for k in ("switch", "mode", "vlan", "vlans", "state")}
+        old = self.links.get(alias)
+        changed = old is None or old["wiring"] != wiring
+        self.links[alias] = {"name": f"rl{a['node']}{a['iface']}", "alias": alias,
+                             "up": a["state"] == "up", "wiring": wiring}  # fmt: skip
         return {"name": self.links[alias]["name"], "changed": changed}
 
     def list(self, lab: str | None = None) -> list[dict[str, Any]]:
         prefix = f"ranlab:{lab}/" if lab else "ranlab:"
         return [link for a, link in self.links.items() if a.startswith(prefix)]
+
+    def ensure_impairment(self, **a: Any) -> dict[str, Any]:
+        self.requests.append({"op": "ensure_impairment", "args": a})
+        alias = f"ranlab:{a['lab']}/{a['node']}/{a['iface']}"
+        if alias not in self.links:
+            raise NetdError("ensure_impairment", "ENOENT", 2, "no such port")
+        settings = {k: v for k, v in a.items() if k not in ("lab", "node", "iface")}
+        changed = self.impairments.get(alias, {}) != settings
+        if settings:
+            self.impairments[alias] = settings
+        else:
+            self.impairments.pop(alias, None)
+        return {"name": self.links[alias]["name"], "changed": changed}
 
     def capture_start(self, lab: str, node: str, iface: str) -> dict[str, Any]:
         alias = f"ranlab:{lab}/{node}/{iface}"

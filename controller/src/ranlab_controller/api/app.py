@@ -50,6 +50,8 @@ from .models import (
     InvokeResult,
     LabDetail,
     LabSummary,
+    LinkPatch,
+    LinkPatchResult,
     PackageInfo,
     PacketList,
     PortStats,
@@ -62,6 +64,7 @@ from .stream import sse_route, stream_events
 MAX_BODY = 1 << 20
 LAB_NAME = r"^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$"
 IFACE_NAME = r"^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$"  # as in the lab schema
+LINK_ID = r"^[a-z]([a-z0-9-]{0,30}[a-z0-9])?:[a-zA-Z][a-zA-Z0-9_.-]{0,14}$"  # node:iface
 PROBLEM = "application/problem+json"
 ERRORS: dict[int | str, dict[str, Any]] = {
     code: {"model": Problem, "content": {PROBLEM: {}}} for code in (404, 409, 422, 502, 503)
@@ -471,6 +474,26 @@ def create_app(
             return await run_in_threadpool(_decode, pieces, index, last, filter)
         finally:
             decode_slots.release()
+
+    @app.patch(
+        "/api/v1/labs/{lab}/links/{link}",
+        response_model=LinkPatchResult,
+        responses=ERRORS,
+        tags=["labs"],
+    )
+    async def patch_link(
+        body: LinkPatch,
+        lab: str = LabName,
+        link: str = Path(pattern=LINK_ID, description="node:iface, as in the topology"),
+    ) -> dict[str, Any]:
+        """Change one link at runtime: move it to another switch or VLAN, take it
+        down or up, set or clear its impairment (tc netem). The lab definition is
+        updated (and checked like a new lab file); a deployed lab's port follows
+        at once, the rest of the lab untouched."""
+        patch = body.model_dump(exclude_unset=True)
+        if not patch:
+            raise Invalid("nothing to change", problems=[])
+        return await run_in_threadpool(service.patch_link, lab, link, patch)
 
     @app.get(
         "/api/v1/labs/{lab}/nodes/{node}/apis",

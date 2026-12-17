@@ -28,6 +28,36 @@ class PackageInfo(BaseModel):
     manifest: dict[str, Any] = Field(description="node.json")
 
 
+class ImpairmentSettings(BaseModel):
+    """tc netem on the port's host end (traffic going to the node); lab-file units."""
+
+    model_config = {"extra": "forbid"}
+    delayUs: int = Field(default=0, ge=0, le=60_000_000)
+    jitterUs: int = Field(default=0, ge=0, le=60_000_000)
+    lossPct: float = Field(default=0, ge=0, le=100)
+    rateMbit: float = Field(default=0, ge=0, le=1_000_000, description="0 = no rate limit")
+
+
+class LinkPatch(BaseModel):
+    """Only the fields given change. ``impairment: null`` (or all zero) removes it."""
+
+    model_config = {"extra": "forbid"}
+    switch: str | None = Field(default=None, pattern=r"^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$")
+    mode: Literal["access", "trunk"] | None = None
+    vlan: int | None = Field(default=None, ge=1, le=4094, description="access ports")
+    vlans: list[int] | None = Field(default=None, description="trunk ports")
+    state: Literal["up", "down"] | None = None
+    impairment: ImpairmentSettings | None = None
+
+
+class LinkPatchResult(BaseModel):
+    lab: str
+    link: dict[str, Any] = Field(description="the link as the lab file now has it")
+    impairment: dict[str, Any] | None
+    applied: bool = Field(description="true when the lab is deployed and the port followed")
+    changed: bool = Field(description="whether the port actually changed (read back first)")
+
+
 class InvokeRequest(BaseModel):
     kind: Literal["inspector", "action"]
     name: str = Field(pattern=r"^[A-Za-z0-9_.:-]{1,64}$")
@@ -190,6 +220,9 @@ class TopologyLink(BaseModel):
     vlans: list[int] | None
     mtu: int
     state: str
+    impairment: dict[str, Any] | None = Field(
+        description="tc netem settings (delayUs, jitterUs, lossPct, rateMbit; zeros left out)"
+    )
     port: str | None = Field(description="host interface name, when present")
     present: bool
     up: bool

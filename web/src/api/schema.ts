@@ -252,6 +252,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/labs/{lab}/links/{link}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Link
+         * @description Change one link at runtime: move it to another switch or VLAN, take it
+         *     down or up, set or clear its impairment (tc netem). The lab definition is
+         *     updated (and checked like a new lab file); a deployed lab's port follows
+         *     at once, the rest of the lab untouched.
+         */
+        patch: operations["patch_link_api_v1_labs__lab__links__link__patch"];
+        trace?: never;
+    };
     "/api/v1/labs/{lab}/nodes/{node}/apis": {
         parameters: {
             query?: never;
@@ -539,6 +562,33 @@ export interface components {
                 [key: string]: boolean;
             } | null;
         };
+        /**
+         * ImpairmentSettings
+         * @description tc netem on the port's host end (traffic going to the node); lab-file units.
+         */
+        ImpairmentSettings: {
+            /**
+             * Delayus
+             * @default 0
+             */
+            delayUs: number;
+            /**
+             * Jitterus
+             * @default 0
+             */
+            jitterUs: number;
+            /**
+             * Losspct
+             * @default 0
+             */
+            lossPct: number;
+            /**
+             * Ratembit
+             * @description 0 = no rate limit
+             * @default 0
+             */
+            rateMbit: number;
+        };
         /** InvokeRequest */
         InvokeRequest: {
             /**
@@ -624,6 +674,55 @@ export interface components {
             links: number;
             /** Updated */
             updated: string;
+        };
+        /**
+         * LinkPatch
+         * @description Only the fields given change. ``impairment: null`` (or all zero) removes it.
+         */
+        LinkPatch: {
+            /** Switch */
+            switch?: string | null;
+            /** Mode */
+            mode?: ("access" | "trunk") | null;
+            /**
+             * Vlan
+             * @description access ports
+             */
+            vlan?: number | null;
+            /**
+             * Vlans
+             * @description trunk ports
+             */
+            vlans?: number[] | null;
+            /** State */
+            state?: ("up" | "down") | null;
+            impairment?: components["schemas"]["ImpairmentSettings"] | null;
+        };
+        /** LinkPatchResult */
+        LinkPatchResult: {
+            /** Lab */
+            lab: string;
+            /**
+             * Link
+             * @description the link as the lab file now has it
+             */
+            link: {
+                [key: string]: unknown;
+            };
+            /** Impairment */
+            impairment: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Applied
+             * @description true when the lab is deployed and the port followed
+             */
+            applied: boolean;
+            /**
+             * Changed
+             * @description whether the port actually changed (read back first)
+             */
+            changed: boolean;
         };
         /** NodeContainerState */
         NodeContainerState: {
@@ -834,6 +933,13 @@ export interface components {
             mtu: number;
             /** State */
             state: string;
+            /**
+             * Impairment
+             * @description tc netem settings (delayUs, jitterUs, lossPct, rateMbit; zeros left out)
+             */
+            impairment: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Port
              * @description host interface name, when present
@@ -2009,6 +2115,85 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DecodeResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    patch_link_api_v1_labs__lab__links__link__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description lab name */
+                lab: string;
+                /** @description node:iface, as in the topology */
+                link: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkPatchResult"];
                 };
             };
             /** @description Not Found */
