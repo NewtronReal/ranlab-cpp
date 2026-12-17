@@ -26,13 +26,16 @@ if(RANLAB_SANITIZE)
 endif()
 
 # ---------- version from git ----------
-find_package(Git QUIET)
-set(RANLAB_VERSION "dev")
-if(GIT_FOUND)
-  execute_process(
-    COMMAND ${GIT_EXECUTABLE} describe --tags --match "v*" --always --dirty
-    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    OUTPUT_VARIABLE RANLAB_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+# -DRANLAB_VERSION=1.2.3 wins: image builds have no .git to ask.
+if(NOT RANLAB_VERSION)
+  find_package(Git QUIET)
+  set(RANLAB_VERSION "dev")
+  if(GIT_FOUND)
+    execute_process(
+      COMMAND ${GIT_EXECUTABLE} describe --tags --match "v*" --always --dirty
+      WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+      OUTPUT_VARIABLE RANLAB_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  endif()
 endif()
 configure_file(src/version.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/version.hpp @ONLY)
 

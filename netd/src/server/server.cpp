@@ -73,17 +73,23 @@ bool send_json_with_fds(int fd, const json& j, std::vector<int>& fds) {
         msg.msg_iov = &iov;
         msg.msg_iovlen = 1;
         msg.msg_control = control.data();
-        msg.msg_controllen = control.size();
-        cmsghdr* cm = CMSG_FIRSTHDR(&msg);
-        cm->cmsg_level = SOL_SOCKET;
-        cm->cmsg_type = SCM_RIGHTS;
-        cm->cmsg_len = CMSG_LEN(sizeof(int) * fds.size());
-        std::memcpy(CMSG_DATA(cm), fds.data(), sizeof(int) * fds.size());
-        ssize_t n;
-        do {
-            n = ::sendmsg(fd, &msg, MSG_NOSIGNAL);
-        } while (n < 0 && errno == EINTR);
-        ok = n == 1 && send_all(fd, frame.substr(1));
+        // The field types differ between C libraries (glibc: size_t, musl:
+        // socklen_t), so convert to whatever this one declares.
+        msg.msg_controllen = static_cast<decltype(msg.msg_controllen)>(control.size());
+        cmsghdr* cm = CMSG_FIRSTHDR(&msg);  // null only if control were too small
+        if (cm == nullptr) {
+            ok = false;
+        } else {
+            cm->cmsg_level = SOL_SOCKET;
+            cm->cmsg_type = SCM_RIGHTS;
+            cm->cmsg_len = static_cast<decltype(cm->cmsg_len)>(CMSG_LEN(sizeof(int) * fds.size()));
+            std::memcpy(CMSG_DATA(cm), fds.data(), sizeof(int) * fds.size());
+            ssize_t n;
+            do {
+                n = ::sendmsg(fd, &msg, MSG_NOSIGNAL);
+            } while (n < 0 && errno == EINTR);
+            ok = n == 1 && send_all(fd, frame.substr(1));
+        }
     }
     for (const int f : fds) ::close(f);  // ours are closed; the client has its own
     fds.clear();
