@@ -19,7 +19,15 @@ DEFAULT_LINK_STATE = "up"
 DEFAULT_MAX_RATE_PER_SEC = 200
 
 LogLevel = Literal["debug", "info", "warn", "error"]
-Topic = Literal["node.status", "node.stage", "node.metric", "node.log", "port.stats", "api.catalog"]
+Topic = Literal[
+    "node.status",
+    "node.stage",
+    "node.metric",
+    "node.log",
+    "node.event",
+    "port.stats",
+    "api.catalog",
+]
 
 
 class _Model(BaseModel):

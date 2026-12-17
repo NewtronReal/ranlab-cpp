@@ -430,7 +430,7 @@ The API is described by an OpenAPI 3 spec in `api/openapi.yaml`. It is the sourc
 }
 ```
 
-**Topics:** `lab.status`, `node.status`, `node.stage`, `node.metric`, `node.log`, `port.stats`, `port.packets`, `api.catalog`.
+**Topics:** `lab.status`, `node.status`, `node.stage`, `node.metric`, `node.log`, `node.event` (a node's own named events, e.g. the demo grandmaster's `ptp.announce`), `port.stats`, `port.packets`, `api.catalog`.
 
 Clients subscribe by topic, lab and node. After a reconnect, a client resumes from the last `seq` it received.
 

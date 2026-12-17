@@ -37,7 +37,15 @@
     "logLevel": { "enum": ["debug", "info", "warn", "error"] },
     "topic": {
       "description": "Event topics a node can receive through a stream route.",
-      "enum": ["node.status", "node.stage", "node.metric", "node.log", "port.stats", "api.catalog"]
+      "enum": [
+        "node.status",
+        "node.stage",
+        "node.metric",
+        "node.log",
+        "node.event",
+        "port.stats",
+        "api.catalog"
+      ]
     },
     "semver": {
       "description": "Semantic version MAJOR.MINOR.PATCH with an optional -prerelease.",
