@@ -38,5 +38,8 @@ Split the controller into two processes (privilege separation):
   reaches netd. This limits the cost of a C++ memory bug.
 - Two processes mean an IPC contract (`proto/netd.proto`) that is versioned
   like the other contracts, and two things to deploy.
-- The Go prototype (phases 1-4) is kept at tag `go-prototype`. It is removed
-  from `main` once the Python port reaches the same behaviour.
+- The Go prototype (phases 1-4) lives on in the original repository,
+  [NewtronReal/ranlab](https://github.com/NewtronReal/ranlab) (tag `go-prototype`).
+  This repository, `ranlab-cpp`, continues from the same history with the
+  C++/Python split; the Go code was removed once the Python port reached the
+  same behaviour.

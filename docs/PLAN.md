@@ -6,8 +6,8 @@ phase until the previous gate passes (except at the marked fork points).
 
 **Stack** ([ADR 0002](adr/0002-cpp-python-split.md)): `ranlab-api` and the CLI in Python
 (FastAPI), the privileged `ranlab-netd` in C++17, `ranlab-init` in C, SDKs in C++ and Python,
-frontend in React/TypeScript. Phases 1–4 were first built in Go; that prototype is kept at
-tag `go-prototype`.
+frontend in React/TypeScript. Phases 1–4 were first built in Go; that prototype is kept in
+[NewtronReal/ranlab](https://github.com/NewtronReal/ranlab) at tag `go-prototype`.
 
 ## Honest scope
 
