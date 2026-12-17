@@ -33,3 +33,17 @@ curl -X POST -H 'Content-Type: application/json' \
   --data-binary @examples/labs/two-node-vlan.json localhost:8080/api/v1/labs
 cd web && npm run dev    # open http://localhost:5173/#/labs/two-node-vlan
 ```
+
+The demo lab (PTP GM + O-DU + O-RU) the same way, with real containers:
+
+```sh
+scripts/fake-netd.py --socket /tmp/fake-netd.sock --dry-fabric &
+RANLAB_INIT_BINARY=off .venv/bin/ranlab serve --netd-socket /tmp/fake-netd.sock &
+for p in ptp-gm dummy-odu dummy-oru; do
+  .venv/bin/ranlab pkg build -o /tmp/$p.rlpkg examples/nodes/$p
+  curl -X POST -H 'Content-Type: application/zip' --data-binary @/tmp/$p.rlpkg localhost:8080/api/v1/packages
+done
+curl -X POST -H 'Content-Type: application/json' --data-binary @examples/labs/fh-smoke.json localhost:8080/api/v1/labs
+curl -X POST localhost:8080/api/v1/labs/fh-smoke/deploy
+# open http://localhost:5173/#/labs/fh-smoke ; POST .../destroy when done
+```

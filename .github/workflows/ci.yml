@@ -61,7 +61,13 @@ jobs:
           node-version: "20.19"
           cache: npm
           cache-dependency-path: web/package-lock.json
-      # The live gate starts a real ranlab-api, so the Python side is installed too.
+      # The live gate starts a real ranlab-api (so the Python side is installed
+      # too), deploys labs in Docker (preinstalled on the runner) and decodes
+      # their frames with tshark.
+      - name: Install tshark
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tshark
       - name: Install
         run: make venv web/node_modules
       - name: Types, generated client, unit tests, live gate

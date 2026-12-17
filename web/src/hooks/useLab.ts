@@ -4,13 +4,16 @@
 // port.stats events carry the rates themselves and update them in place.
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { type ApiEvent, type Client, unwrap } from "../api/client";
-import { portKey, type PortRate, type Topology } from "../topology/graph";
+import { type ApiEvent, type Client, type Schemas, unwrap } from "../api/client";
+import { portKey, type Topology } from "../topology/graph";
 import { useEvents, type EventOptions, type StreamStatus } from "./useEvents";
+
+export type PortStats = Schemas["PortStats"];
 
 export interface LabState {
   topology: Topology | null;
-  rates: Record<string, PortRate>;
+  // The whole PortStats per port (rates and counters): port.stats events carry it.
+  rates: Record<string, PortStats>;
   error: string | null;
   stream: StreamStatus;
 }
@@ -23,7 +26,7 @@ export function useLab(
   stream: Pick<EventOptions, "WebSocketImpl" | "url"> = {},
 ): LabState {
   const [topology, setTopology] = useState<Topology | null>(null);
-  const [rates, setRates] = useState<Record<string, PortRate>>({});
+  const [rates, setRates] = useState<Record<string, PortStats>>({});
   const [error, setError] = useState<string | null>(null);
   const [start, setStart] = useState<number | null>(null);
   const generation = useRef(0);
@@ -58,7 +61,7 @@ export function useLab(
 
   const onEvent = (e: ApiEvent) => {
     if (e.topic === "port.stats" && e.node) {
-      const d = e.data as unknown as PortRate & { iface: string };
+      const d = e.data as unknown as PortStats;
       setRates((r) => ({ ...r, [portKey(e.node as string, d.iface)]: d }));
     } else if (REFETCH_ON.has(e.topic)) {
       reload();

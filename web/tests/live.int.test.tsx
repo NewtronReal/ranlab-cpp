@@ -1,6 +1,6 @@
 // The UI gates against a real ranlab-api (run by scripts/live-gate.sh, which sets
 // RANLAB_API_URL; the API talks to scripts/fake-netd.py). Skipped otherwise.
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -91,5 +91,81 @@ describe.skipIf(!api)("against a real ranlab-api", () => {
     expect(stages.length).toBeGreaterThan(1);
     expect(stages.every((li) => li.className.includes("ok"))).toBe(true);
     window.location.hash = "";
+    cleanup();
   }, 120_000);
+
+  // Phase 27 gate (README Phase 4): the demo lab, PTP GM + O-DU + O-RU, runs end
+  // to end in the UI. The O-DU locks to the grandmaster only through the routed
+  // announces; degrading the grandmaster from its page makes the O-DU lose lock
+  // on its page. The traffic view shows each port's frames and decodes them.
+  it("runs the PTP GM + O-DU + O-RU demo lab end to end in the UI", async () => {
+    const lab = process.env.RANLAB_DEMO_LAB!;
+    const go = async (hash: string) => {
+      await act(async () => {
+        window.location.hash = hash;
+      });
+    };
+    const T = { timeout: 30_000 };
+    await go("#/packages");
+    render(<App client={makeClient(api)} stream={{ url: api!.replace(/^http/, "ws") }} />);
+
+    // Packages: import through the page (identical bytes: a no-op), list, details.
+    const bytes = readFileSync(process.env.RANLAB_GATE_PKG!);
+    fireEvent.change(await screen.findByLabelText(/Import a package/), {
+      target: { files: [new File([bytes], "ptp-gm-1.0.0.rlpkg", { type: "application/zip" })] },
+    });
+    expect(await screen.findByText("Imported ptp-gm@1.0.0.", {}, T)).toBeTruthy();
+    for (const ref of ["dummy-odu@0.3.0", "dummy-oru@1.2.0", "ptp-gm@1.0.0"]) {
+      expect(screen.getByRole("button", { name: ref })).toBeTruthy();
+    }
+    expect(within(screen.getByLabelText("package ptp-gm@1.0.0")).getByText("access 300")).toBeTruthy();
+
+    // Topology: the three nodes on sw0.
+    await go(`#/labs/${lab}`);
+    for (const n of ["gm", "du1", "ru1"]) expect(await screen.findByTestId(`node-${n}`, {}, T)).toBeTruthy();
+
+    // The O-DU locked to the grandmaster and brought the carrier up.
+    await go(`#/labs/${lab}/nodes/du1`);
+    const stage = (name: string) => screen.getByTestId(`stage-${name}`).className;
+    await waitFor(() => expect(stage("cplane-active")).toContain("ok"), T);
+    expect(stage("ptp-locked")).toContain("ok");
+    const sync = await screen.findByTestId("inspector-sync", {}, T);
+    await waitFor(() => expect(sync.textContent).toContain("grandmaster02:42:ac:ff:fe:00:00:01"), T);
+
+    // Degrade the grandmaster from its page...
+    await go(`#/labs/${lab}/nodes/gm`);
+    const form = await screen.findByTestId("action-set_clock_class", {}, T);
+    fireEvent.change(within(form).getByLabelText(/clockClass/), { target: { value: "248" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(within(form).getByText(/"new": 248/)).toBeTruthy(), T);
+
+    // ...and the O-DU loses lock, on its page.
+    await go(`#/labs/${lab}/nodes/du1`);
+    await waitFor(() => expect(stage("ptp-locked")).toContain("failed"), T);
+    const logs = screen.getByRole("list", { name: "logs" });
+    await waitFor(() => expect(logs.textContent).toContain("PTP lock lost"), T);
+
+    // Recover, so the lab is left healthy.
+    await go(`#/labs/${lab}/nodes/gm`);
+    const again = await screen.findByTestId("action-set_clock_class", {}, T);
+    fireEvent.change(within(again).getByLabelText(/clockClass/), { target: { value: "6" } });
+    fireEvent.click(within(again).getByRole("button", { name: "Run" }));
+    await go(`#/labs/${lab}/nodes/du1`);
+    await waitFor(() => expect(stage("ptp-locked")).toContain("ok"), T);
+
+    // Traffic: counters, the O-DU fronthaul's frames (PTP on 300, eCPRI on 100), a filter.
+    await go(`#/labs/${lab}/traffic`);
+    const row = await screen.findByTestId("traffic-du1:fh0", {}, T);
+    await waitFor(() => expect(within(row).getByText(/100: [\d,]+ · 300: [1-9]/)).toBeTruthy(), T);
+    fireEvent.click(within(row).getByRole("button", { name: "du1:fh0" }));
+    const panel = await screen.findByTestId("port-packets", {}, T);
+    await waitFor(() => expect(within(panel).getAllByText("eCPRI").length).toBeGreaterThan(0), T);
+    expect(within(panel).getAllByText("PTP").length).toBeGreaterThan(0);
+    fireEvent.change(within(panel).getByLabelText(/Display filter/), { target: { value: "ptp" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Decode" }));
+    const decoded = await within(panel).findByTestId("decoded", {}, T);
+    expect(decoded.textContent).toMatch(/[1-9]\d* of the newest \d+ frames match ptp/);
+    expect(decoded.textContent).toContain("eth › vlan › ptp");
+    await go("");
+  }, 180_000);
 });

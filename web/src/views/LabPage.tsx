@@ -25,7 +25,7 @@ export function LabPage({
   return (
     <section className="lab-page">
       <p>
-        <a href="#/">← Labs</a>
+        <a href="#/">← Labs</a> · <a href={`#/labs/${encodeURIComponent(lab)}/traffic`}>Traffic</a>
       </p>
       <h2>
         {lab} {topology ? <StatusBadge status={topology.status} /> : null}
