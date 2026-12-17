@@ -3,6 +3,7 @@
 # Python (controller/) lives in a virtualenv at $(VENV); `make venv` creates it.
 # C++ (netd/) builds out of source into build/ with the CMake presets in
 # netd/CMakePresets.json (dev = Debug + AddressSanitizer + UBSan).
+# C (init/) is one file, built with a plain compiler call.
 
 VENV ?= .venv
 PY   := $(VENV)/bin/python
@@ -10,10 +11,14 @@ BIN  := $(VENV)/bin
 
 PRESET  ?= dev
 CXX_SRC := $(shell find netd -name '*.cpp' -o -name '*.hpp' 2>/dev/null)
+PY_SRC  := controller scripts init/tests
 
-.PHONY: all venv lint fmt test schema-check netd netd-test preflight fabric-demo clean help
+INIT_CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror
 
-all: lint schema-check test netd-test ## Everything CI runs
+.PHONY: all venv lint fmt test schema-check netd netd-test init init-static init-test \
+	preflight fabric-demo clean help
+
+all: lint schema-check test netd-test init-test ## Everything CI runs
 
 $(PY):
 	python3 -m venv $(VENV)
@@ -23,13 +28,13 @@ venv: $(PY) ## Create the virtualenv and install the controller in editable mode
 	$(BIN)/pip install -q -e "controller[dev,api]"
 
 lint: ## Check style: ruff for Python, clang-format for C++
-	$(BIN)/ruff check controller scripts
-	$(BIN)/ruff format --check controller scripts
+	$(BIN)/ruff check $(PY_SRC)
+	$(BIN)/ruff format --check $(PY_SRC)
 	$(BIN)/clang-format --dry-run --Werror $(CXX_SRC)
 
 fmt: ## Auto-format Python and C++, apply safe lint fixes
-	$(BIN)/ruff format controller scripts
-	$(BIN)/ruff check --fix controller scripts
+	$(BIN)/ruff format $(PY_SRC)
+	$(BIN)/ruff check --fix $(PY_SRC)
 	$(BIN)/clang-format -i $(CXX_SRC)
 
 test: ## Run Python unit tests
@@ -40,6 +45,22 @@ netd: ## Configure and build ranlab-netd (PRESET=dev or release)
 
 netd-test: netd ## Build and run the C++ unit tests
 	cd netd && ctest --preset $(PRESET)
+
+init: ## Build ranlab-init (static if this C library allows, else dynamic)
+	@mkdir -p build/init
+	@if $(CC) $(INIT_CFLAGS) -static -o build/init/ranlab-init init/ranlab-init.c 2>/dev/null; then \
+		echo "built build/init/ranlab-init (static)"; \
+	else \
+		$(CC) $(INIT_CFLAGS) -o build/init/ranlab-init init/ranlab-init.c && \
+		echo "built build/init/ranlab-init (dynamic: no static libc here; containers need make init-static)"; \
+	fi
+
+init-static: ## Build a static, musl-linked ranlab-init in Docker
+	docker build -q -f init/Dockerfile --output build/init-static init
+	@echo "built build/init-static/ranlab-init"
+
+init-test: init ## Test ranlab-init in user, network and PID namespaces
+	$(BIN)/pytest -q init/tests
 
 schema-check: ## Validate schemas, examples and schema test fixtures
 	$(PY) -I scripts/validate-schemas.py

@@ -17,5 +17,6 @@ assumes the ones before it.
 | 8 | [Plugging a cable into a node](08-netd-veth.md) |
 | 9 | [VLANs and the SwitchDriver](09-netd-vlans.md) |
 | 10 | [Nodes as Docker containers](10-docker.md) |
+| 11 | [ranlab-init, a tiny PID 1 in C](11-init.md) |
 
 Architecture decisions are in [../adr](../adr). The order of work is in [../PLAN.md](../PLAN.md).

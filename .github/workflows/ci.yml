@@ -31,8 +31,14 @@ jobs:
         run: make lint
       - name: Schema check
         run: make schema-check
+      # Includes the Docker-backed runtime tests: GitHub's Ubuntu runners have Docker.
       - name: Unit tests
         run: make test
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Ubuntu's libc6-dev ships libc.a, so this builds the static binary.
+      - name: ranlab-init (build and test)
+        run: make init-test
 
   cpp:
     name: c++ (${{ matrix.compiler }})
