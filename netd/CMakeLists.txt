@@ -60,6 +60,8 @@ add_library(netd_core STATIC
   src/netlink/attr.cpp
   src/ipc/frame.cpp
   src/capture/counters.cpp
+  src/capture/pcapng.cpp
+  src/capture/pcap_ring.cpp
   src/capture/worker.cpp
   src/server/handlers.cpp
   src/server/server.cpp)
@@ -86,7 +88,8 @@ if(RANLAB_TESTS)
   FetchContent_MakeAvailable(googletest)
 
   add_executable(netd_tests tests/cli_test.cpp tests/names_test.cpp tests/message_test.cpp
-    tests/frame_test.cpp tests/handlers_test.cpp tests/counters_test.cpp)
+    tests/frame_test.cpp tests/handlers_test.cpp tests/counters_test.cpp
+    tests/pcapng_test.cpp)
   target_link_libraries(netd_tests PRIVATE netd_core ranlab_warnings GTest::gtest_main)
   include(GoogleTest)
   gtest_discover_tests(netd_tests)  # one ctest entry per TEST(), not one per binary

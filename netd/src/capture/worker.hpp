@@ -17,6 +17,7 @@
 #include <thread>
 
 #include "capture/counters.hpp"
+#include "capture/pcap_ring.hpp"
 #include "common/status.hpp"
 
 namespace ranlab::capture {
@@ -29,9 +30,11 @@ struct RingOptions {
 
 class Worker {
   public:
-    // Opens the ring on `ifname` and starts the thread.
+    // Opens the ring on `ifname` and starts the thread. With `pcap`, every frame
+    // is also written to that pcapng ring (with stripped VLAN tags put back).
     static Result<std::unique_ptr<Worker>> start(const std::string& ifname,
-                                                 const RingOptions& options = {});
+                                                 const RingOptions& options = {},
+                                                 std::unique_ptr<PcapRing> pcap = nullptr);
     ~Worker();  // stops the thread and unmaps the ring
     Worker(const Worker&) = delete;
     Worker& operator=(const Worker&) = delete;
@@ -40,6 +43,7 @@ class Worker {
     bool running() const { return running_.load(); }
     std::string error() const;  // why it stopped, when !running()
     Counters snapshot() const;
+    const PcapRing* pcap() const { return pcap_.get(); }  // null without one
 
   private:
     Worker() = default;
@@ -59,6 +63,7 @@ class Worker {
     mutable std::mutex mu_;  // guards counters_ and error_
     Counters counters_;
     std::string error_;
+    std::unique_ptr<PcapRing> pcap_;  // written by the worker thread only
     std::atomic<bool> running_{false};
     std::thread thread_;
 };

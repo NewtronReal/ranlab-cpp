@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include "capture/pcapng.hpp"
+
 namespace ranlab::capture {
 namespace {
 
@@ -37,11 +39,12 @@ Status sys_error(const std::string& what, const std::string& ifname) {
 
 }  // namespace
 
-Result<std::unique_ptr<Worker>> Worker::start(const std::string& ifname,
-                                              const RingOptions& options) {
+Result<std::unique_ptr<Worker>> Worker::start(const std::string& ifname, const RingOptions& options,
+                                              std::unique_ptr<PcapRing> pcap) {
     std::unique_ptr<Worker> w(new Worker());
     w->ifname_ = ifname;
     w->opt_ = options;
+    w->pcap_ = std::move(pcap);
     w->ifindex_ = static_cast<int>(::if_nametoindex(ifname.c_str()));
     if (w->ifindex_ == 0) return sys_error("find interface", ifname);
 
@@ -124,7 +127,8 @@ void Worker::read_drops() {
 void Worker::walk_block(unsigned char* block) {
     auto* desc = reinterpret_cast<tpacket_block_desc*>(block);
     auto* hdr = reinterpret_cast<tpacket3_hdr*>(block + desc->hdr.bh1.offset_to_first_pkt);
-    std::lock_guard<std::mutex> lock(mu_);  // once per block, not per packet
+    std::string records;                     // this block's pcapng records, written in one go below
+    std::unique_lock<std::mutex> lock(mu_);  // once per block, not per packet
     for (std::uint32_t i = 0; i < desc->hdr.bh1.num_pkts; ++i) {
         const auto* base = reinterpret_cast<const unsigned char*>(hdr);
         // After the header: a sockaddr_ll that says which way the packet went.
@@ -133,10 +137,26 @@ void Worker::walk_block(unsigned char* block) {
         const FrameInfo f = classify(base + hdr->tp_mac, hdr->tp_snaplen, vlan_valid,
                                      static_cast<std::uint16_t>(hdr->hv1.tp_vlan_tci));
         // tp_len is the length on the wire; tp_snaplen what fitted in the ring.
-        counters_.add(f, hdr->tp_len, ll->sll_pkttype == PACKET_OUTGOING);
+        const bool outgoing = ll->sll_pkttype == PACKET_OUTGOING;
+        counters_.add(f, hdr->tp_len, outgoing);
+        if (pcap_ != nullptr) {
+            pcapng::Tag tag;
+            tag.present = vlan_valid;
+            tag.tci = static_cast<std::uint16_t>(hdr->hv1.tp_vlan_tci);  // priority kept
+            if ((hdr->tp_status & TP_STATUS_VLAN_TPID_VALID) != 0) {
+                tag.tpid = static_cast<std::uint16_t>(hdr->hv1.tp_vlan_tpid);
+            }
+            // Inbound/outbound as the host end saw it: inbound came from the node.
+            pcapng::append_packet(
+                records, std::uint64_t{hdr->tp_sec} * 1000000000ULL + hdr->tp_nsec,
+                base + hdr->tp_mac, hdr->tp_snaplen, hdr->tp_len,
+                outgoing ? pcapng::Direction::kOutbound : pcapng::Direction::kInbound, tag);
+        }
         hdr = reinterpret_cast<tpacket3_hdr*>(reinterpret_cast<unsigned char*>(hdr) +
                                               hdr->tp_next_offset);
     }
+    lock.unlock();  // file I/O without holding up snapshot()
+    if (pcap_ != nullptr) pcap_->write(records);
 }
 
 void Worker::loop() {
