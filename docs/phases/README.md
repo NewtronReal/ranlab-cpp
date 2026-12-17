@@ -13,5 +13,6 @@ assumes the ones before it.
 | 4b | [netd C++ skeleton](04b-netd-skeleton.md) |
 | 5 | [Continuous integration](05-ci.md) |
 | 6 | [The fabric by hand](06-fabric-by-hand.md) |
+| 7 | [rtnetlink in C++](07-netd-netlink.md) |
 
 Architecture decisions are in [../adr](../adr). The order of work is in [../PLAN.md](../PLAN.md).

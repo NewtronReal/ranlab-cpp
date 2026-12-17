@@ -46,7 +46,7 @@ Added on request: tshark deep decode (P23b), node-to-node stream routes (P21b, s
 | # | Phase | Concepts | Gate |
 |---|---|---|---|
 | 6 ✅ | **Learning phase:** build the lab by hand with `ip netns`, `ip link`, `bridge vlan`, watch tags with `tcpdump -e`. Write it up in `docs/fabric-by-hand.md` | veth pairs, bridges, 802.1Q access vs trunk, PVID, untagged | Two netns ping on VLAN 100, not 200, all by hand |
-| 7 | netd: rtnetlink with `libmnl`; hashed names (`rl3fa91c02`, `rlbr-<hash>`); bridge create/delete | Netlink messages and attributes, IFNAMSIZ, RAII for sockets, idempotency | GoogleTest unit tests; integration test in a user namespace |
+| 7 ✅ | netd: rtnetlink (hand-written, ADR 0003); hashed names (`rl3fa91c02`, `rlbr-<hash>`); bridge create/delete | Netlink messages and attributes, IFNAMSIZ, RAII for sockets, idempotency | GoogleTest unit tests; integration test in a user namespace |
 | 8 | netd: veth pair → move into a netns → rename → MTU → up | `setns(2)` per thread, `/proc/<pid>/ns/net`, file descriptors | Integration test creates and verifies `fh0` inside a netns |
 | 9 | netd: VLAN access/trunk membership; `SwitchDriver` abstract class | Bridge VLAN netlink API (`AF_BRIDGE`, `IFLA_BRIDGE_VLAN_INFO`), virtual interfaces in C++ | Integration test reproduces the P6 ping result |
 | 10 | api: Docker via docker-py: mgmt network, create/start/remove containers, get PID | Docker Engine API, labels for ownership | Container starts on `ranlab-mgmt-<lab>`, PID printed |

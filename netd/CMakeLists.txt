@@ -38,7 +38,12 @@ configure_file(src/version.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/version.
 
 # ---------- the code ----------
 # Everything except main() goes in a static library, so the tests can link it.
-add_library(netd_core STATIC src/cli.cpp)
+add_library(netd_core STATIC
+  src/cli.cpp
+  src/netlink/message.cpp
+  src/netlink/socket.cpp
+  src/netfab/names.cpp
+  src/netfab/link.cpp)
 target_include_directories(netd_core PUBLIC src ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(netd_core PRIVATE ranlab_warnings)
 
@@ -59,8 +64,17 @@ if(RANLAB_TESTS)
   set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
   FetchContent_MakeAvailable(googletest)
 
-  add_executable(netd_tests tests/cli_test.cpp)
+  add_executable(netd_tests tests/cli_test.cpp tests/names_test.cpp tests/message_test.cpp)
   target_link_libraries(netd_tests PRIVATE netd_core ranlab_warnings GTest::gtest_main)
   include(GoogleTest)
   gtest_discover_tests(netd_tests)  # one ctest entry per TEST(), not one per binary
+
+  # Integration tests talk to the real kernel. They run inside a private user +
+  # network namespace, where they have CAP_NET_ADMIN without being root.
+  add_executable(netd_integration_tests tests/integration/link_integration_test.cpp)
+  target_link_libraries(netd_integration_tests PRIVATE netd_core ranlab_warnings GTest::gtest_main)
+  find_program(UNSHARE unshare REQUIRED)
+  add_test(NAME integration
+           COMMAND ${UNSHARE} --user --map-root-user --net $<TARGET_FILE:netd_integration_tests>)
+  set_tests_properties(integration PROPERTIES LABELS integration)
 endif()
