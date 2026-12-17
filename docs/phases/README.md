@@ -26,5 +26,6 @@ assumes the ones before it.
 | 17 | [Reading .rlpkg packages as untrusted input](17-rlpkg-import.md) |
 | 18 | [Package nodes: manifest, store, image cache](18-packages.md) |
 | 19 | [The agent protocol and the agent hub](19-agent-hub.md) |
+| 20 | [The Python SDK](20-python-sdk.md) |
 
 Architecture decisions are in [../adr](../adr). The order of work is in [../PLAN.md](../PLAN.md).
