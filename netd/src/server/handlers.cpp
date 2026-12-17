@@ -147,11 +147,13 @@ bool exists(Context& ctx, const std::string& name) {
 json op_hello(const json& args) {
     only_fields(args, {});
     const Capabilities c = effective_capabilities();
-    return {
-        {"protocol", kProtocol},
-        {"version", kVersion},
-        {"capabilities",
-         {{"net_admin", c.net_admin}, {"sys_admin", c.sys_admin}, {"sys_ptrace", c.sys_ptrace}}}};
+    return {{"protocol", kProtocol},
+            {"version", kVersion},
+            {"capabilities",
+             {{"net_admin", c.net_admin},
+              {"sys_admin", c.sys_admin},
+              {"sys_ptrace", c.sys_ptrace},
+              {"net_raw", c.net_raw}}}};
 }
 
 json op_ensure_switch(const json& args, Context& ctx) {
@@ -241,6 +243,7 @@ json op_delete_port(const json& args, Context& ctx) {
     only_fields(args, {"lab", "node", "iface"});
     const auto port =
         netfab::port_name(name_arg(args, "lab"), name_arg(args, "node"), iface_arg(args));
+    ctx.captures.erase(port);  // stop capturing first: the worker would stop anyway
     const bool changed = exists(ctx, port);
     if (changed) check(netfab::delete_port(ctx.nl, port));
     return {{"name", port}, {"changed", changed}};
@@ -285,12 +288,68 @@ json op_teardown(const json& args, Context& ctx) {
     // this order never leaves a port pointing at a missing master mid-way.
     std::stable_partition(links.begin(), links.end(),
                           [](const netfab::LinkInfo& l) { return l.kind != "bridge"; });
+    for (auto it = ctx.captures.begin(); it != ctx.captures.end();) {
+        it = it->second.lab == lab ? ctx.captures.erase(it) : std::next(it);
+    }
     json deleted = json::array();
     for (const auto& l : links) {
         check(netfab::delete_link(ctx.nl, l.name));
         deleted.push_back(l.name);
     }
     return {{"deleted", deleted}};
+}
+
+// capture_start: make sure a worker is capturing the port. Idempotent; restarts a
+// worker that stopped (its port was deleted and created again).
+json op_capture_start(const json& args, Context& ctx) {
+    only_fields(args, {"lab", "node", "iface"});
+    const auto lab = name_arg(args, "lab");
+    const auto node = name_arg(args, "node");
+    const auto iface = iface_arg(args);
+    const auto port = netfab::port_name(lab, node, iface);
+    auto it = ctx.captures.find(port);
+    if (it != ctx.captures.end() && it->second.worker->running()) {
+        return {{"name", port}, {"changed", false}};
+    }
+    // Only a port netd made, with its alias: never capture an arbitrary interface.
+    // (The exact alias: a prefix match would let "eth1" find "eth10".)
+    const auto alias = netfab::port_alias(lab, node, iface);
+    const auto owned = owned_links(ctx, alias);
+    if (std::none_of(owned.begin(), owned.end(), [&](const netfab::LinkInfo& l) {
+            return l.name == port && l.alias == alias;
+        })) {
+        throw Failed(Status::error(ENOENT, "capture " + port, "no such ranlab port"));
+    }
+    auto worker = capture::Worker::start(port);
+    if (!worker.ok()) throw Failed(worker.status());
+    ctx.captures[port] = Context::CapturedPort{lab, node, iface, std::move(worker).value()};
+    return {{"name", port}, {"changed", true}};
+}
+
+json op_capture_stop(const json& args, Context& ctx) {
+    only_fields(args, {"lab", "node", "iface"});
+    const auto port =
+        netfab::port_name(name_arg(args, "lab"), name_arg(args, "node"), iface_arg(args));
+    return {{"name", port}, {"changed", ctx.captures.erase(port) > 0}};
+}
+
+// Cumulative counters since each worker started; the API turns them into rates.
+json op_capture_stats(const json& args, Context& ctx) {
+    only_fields(args, {"lab"});
+    const std::string lab = args.contains("lab") ? name_arg(args, "lab") : "";
+    json ports = json::array();
+    for (const auto& [name, p] : ctx.captures) {
+        if (!lab.empty() && p.lab != lab) continue;
+        json entry = p.worker->snapshot().to_json();
+        entry["name"] = name;
+        entry["lab"] = p.lab;
+        entry["node"] = p.node;
+        entry["iface"] = p.iface;
+        entry["running"] = p.worker->running();
+        entry["error"] = p.worker->error();
+        ports.push_back(std::move(entry));
+    }
+    return {{"ports", ports}};
 }
 
 }  // namespace
@@ -373,6 +432,12 @@ json handle_request(const json& request, Context& ctx) {
             result = op_list(args, ctx);
         else if (op == "teardown")
             result = op_teardown(args, ctx);
+        else if (op == "capture_start")
+            result = op_capture_start(args, ctx);
+        else if (op == "capture_stop")
+            result = op_capture_stop(args, ctx);
+        else if (op == "capture_stats")
+            result = op_capture_stats(args, ctx);
         else
             return error_response(id, ENOSYS, "unknown op: " + op);
         return {{"id", id}, {"ok", true}, {"result", result}};
@@ -398,6 +463,7 @@ Capabilities effective_capabilities() {
         c.net_admin = has(12);   // CAP_NET_ADMIN
         c.sys_ptrace = has(19);  // CAP_SYS_PTRACE
         c.sys_admin = has(21);   // CAP_SYS_ADMIN
+        c.net_raw = has(13);     // CAP_NET_RAW
     }
     return c;
 }

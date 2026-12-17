@@ -138,9 +138,9 @@ int run_server(const ServerOptions& options) {
 
     const Capabilities caps = effective_capabilities();
     log_line(std::string("version ") + kVersion + ", listening on " + path +
-             " (capabilities: net_admin=" + (caps.net_admin ? "yes" : "no") +
-             " sys_admin=" + (caps.sys_admin ? "yes" : "no") +
-             " sys_ptrace=" + (caps.sys_ptrace ? "yes" : "no") + ")");
+             " (capabilities: net_admin=" + (caps.net_admin ? "yes" : "no") + " sys_admin=" +
+             (caps.sys_admin ? "yes" : "no") + " sys_ptrace=" + (caps.sys_ptrace ? "yes" : "no") +
+             " net_raw=" + (caps.net_raw ? "yes" : "no") + ")");
 
     std::vector<std::unique_ptr<Client>> clients;
     bool running = true;

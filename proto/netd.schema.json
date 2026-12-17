@@ -8,7 +8,8 @@
   "additionalProperties": false,
   "properties": {
     "id": { "type": "integer", "minimum": 0 },
-    "op": { "enum": ["hello", "ensure_switch", "delete_switch", "ensure_port", "delete_port", "list", "teardown"] },
+    "op": { "enum": ["hello", "ensure_switch", "delete_switch", "ensure_port", "delete_port", "list", "teardown",
+                         "capture_start", "capture_stop", "capture_stats"] },
     "args": { "type": "object" }
   },
   "allOf": [
@@ -18,9 +19,9 @@
       "then": { "properties": { "args": { "$ref": "#/$defs/switchArgs" } } } },
     { "if": { "properties": { "op": { "const": "ensure_port" } } },
       "then": { "properties": { "args": { "$ref": "#/$defs/ensurePort" } } } },
-    { "if": { "properties": { "op": { "const": "delete_port" } } },
+    { "if": { "properties": { "op": { "enum": ["delete_port", "capture_start", "capture_stop"] } } },
       "then": { "properties": { "args": { "$ref": "#/$defs/portRef" } } } },
-    { "if": { "properties": { "op": { "const": "list" } } },
+    { "if": { "properties": { "op": { "enum": ["list", "capture_stats"] } } },
       "then": { "properties": { "args": { "$ref": "#/$defs/listArgs" } } } },
     { "if": { "properties": { "op": { "const": "teardown" } } },
       "then": { "properties": { "args": { "$ref": "#/$defs/labOnly" } } } }

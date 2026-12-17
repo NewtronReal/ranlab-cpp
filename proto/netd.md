@@ -73,7 +73,7 @@ Every operation is idempotent. `changed` in a result says whether anything was
 actually modified, so "run `up` twice" can be checked to do nothing the second time.
 
 ### `hello`
-Args: none. Result: `{"protocol": 1, "version": "...", "capabilities": {"net_admin": bool, "sys_admin": bool, "sys_ptrace": bool}}`.
+Args: none. Result: `{"protocol": 1, "version": "...", "capabilities": {"net_admin": bool, "sys_admin": bool, "sys_ptrace": bool, "net_raw": bool}}`.
 Capabilities are netd's *effective* ones; the API uses them to explain failures.
 
 ### `ensure_switch`
@@ -114,3 +114,37 @@ only links whose alias starts with `ranlab:` (and `ranlab:<lab>/` when `lab` is 
 Args: `lab`. Deletes every link whose alias starts with `ranlab:<lab>/`, ports first,
 then bridges. Result: `{"deleted": ["rl...", "rlbr-..."]}`. Used by `ranlab down`, so a
 lab can be removed even when its lab file is gone.
+
+### `capture_start`
+Args: `lab`, `node`, `iface`. Starts capturing the port's host end: an AF_PACKET
+socket with a TPACKET_V3 ring, read by its own thread (needs `CAP_NET_RAW`). Only a
+port netd created, with the exact alias, can be captured. Idempotent: `changed` is
+false when a worker is already running; a worker that stopped (its port was deleted
+and made again) is replaced. Result: `{"name", "changed"}`. `ENOENT` when there is
+no such port.
+
+### `capture_stop`
+Args: `lab`, `node`, `iface`. Result: `{"name", "changed"}`. `delete_port` and
+`teardown` stop the captures of what they delete.
+
+### `capture_stats`
+Args: `lab` (optional). Counters are cumulative since the worker started; rates are
+the API's job. Directions are from the node's point of view (`from_node` is what
+the host end received). Result:
+
+```json
+{"ports": [{
+  "name": "rl3fa91c02", "lab": "x", "node": "ru1", "iface": "fh0",
+  "running": true, "error": "",
+  "packets": 1200, "bytes": 96000, "drops": 0,
+  "from_node": {"packets": 600, "bytes": 48000},
+  "to_node": {"packets": 600, "bytes": 48000},
+  "vlans": {"0": {"packets": 4, "bytes": 240}, "100": {"packets": 1196, "bytes": 95760}},
+  "ethertypes": {"0x0806": {"packets": 4, "bytes": 240}, "0xaefe": {"packets": 1196, "bytes": 95760}}
+}]}
+```
+
+`vlans` key `"0"` is untagged; the EtherType is the one *inside* any VLAN tag, and
+`0x0000` counts frames with an 802.3 length instead of a type. `drops` are frames
+the kernel could not put in the ring because netd was behind. `running` false with
+an `error` means the interface is gone.
