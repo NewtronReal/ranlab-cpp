@@ -484,8 +484,8 @@ ranlab/
 | Deep decode | tshark (optional) |
 | Store | SQLite |
 | API | REST + WebSocket, OpenAPI 3 |
-| api <-> netd | Protobuf over a Unix socket |
-| SDK wire | Protobuf over a Unix socket |
+| api <-> netd | Length-prefixed JSON over a Unix socket (`proto/netd.md`) |
+| SDK wire | Length-prefixed JSON over a Unix socket (`proto/agent.md`) |
 | SDK C++ | C++17, CMake, C ABI core |
 | SDK Python | Pure Python |
 | Frontend | React, TypeScript, Vite, React Flow |

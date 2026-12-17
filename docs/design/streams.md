@@ -53,7 +53,7 @@ ru1 SDK ──▶ ranlab-api bus ──┬──▶ UI / CLI (WebSocket)
 - `consumes` is what the node is willing to receive. A route whose topics aren't in
   `consumes` is a validation error at `ranlab validate` time, not a runtime surprise.
 
-### Wire protocol additions (`proto/agent.proto`)
+### Wire protocol additions (`proto/agent.md`)
 
 | Message | Direction | Carries |
 | --- | --- | --- |

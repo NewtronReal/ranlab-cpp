@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ranlab.invalid/proto/agent.schema.json",
+  "title": "ranlab agent protocol v1: one frame",
+  "description": "See proto/agent.md. Unknown fields are allowed (forward compatibility).",
+  "type": "object",
+  "required": ["type"],
+  "oneOf": [
+    { "$ref": "#/$defs/hello" }, { "$ref": "#/$defs/stage" }, { "$ref": "#/$defs/metric" },
+    { "$ref": "#/$defs/log" }, { "$ref": "#/$defs/event" }, { "$ref": "#/$defs/register" },
+    { "$ref": "#/$defs/result" }, { "$ref": "#/$defs/ack" }, { "$ref": "#/$defs/heartbeat" },
+    { "$ref": "#/$defs/hello_reply" }, { "$ref": "#/$defs/invoke" }, { "$ref": "#/$defs/deliver" },
+    { "$ref": "#/$defs/error" }
+  ],
+  "$defs": {
+    "name": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,64}$" },
+    "object": { "type": "object" },
+    "hello": {
+      "properties": {
+        "type": { "const": "hello" },
+        "protocol": { "type": "integer", "minimum": 1 },
+        "sdk": { "type": "string", "maxLength": 32 },
+        "version": { "type": "string", "maxLength": 64 },
+        "pid": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["type", "protocol", "sdk"]
+    },
+    "stage": {
+      "properties": {
+        "type": { "const": "stage" },
+        "name": { "$ref": "#/$defs/name" },
+        "status": { "enum": ["pending", "running", "ok", "failed"] },
+        "detail": { "$ref": "#/$defs/object" }
+      },
+      "required": ["type", "name", "status"]
+    },
+    "metric": {
+      "properties": {
+        "type": { "const": "metric" },
+        "name": { "$ref": "#/$defs/name" },
+        "value": { "type": "number" },
+        "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+      },
+      "required": ["type", "name", "value"]
+    },
+    "log": {
+      "properties": {
+        "type": { "const": "log" },
+        "level": { "enum": ["debug", "info", "warn", "error"] },
+        "message": { "type": "string", "maxLength": 65536 },
+        "fields": { "$ref": "#/$defs/object" }
+      },
+      "required": ["type", "level", "message"]
+    },
+    "event": {
+      "properties": {
+        "type": { "const": "event" },
+        "name": { "$ref": "#/$defs/name" },
+        "data": { "$ref": "#/$defs/object" }
+      },
+      "required": ["type", "name"]
+    },
+    "registration": {
+      "type": "object",
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "description": { "type": "string" },
+        "ui": { "enum": ["table", "kv", "timeseries", "json", "log"] },
+        "inputSchema": { "type": ["object", "null"] },
+        "outputSchema": { "type": ["object", "null"] }
+      },
+      "required": ["name"]
+    },
+    "register": {
+      "properties": {
+        "type": { "const": "register" },
+        "inspectors": { "type": "array", "items": { "$ref": "#/$defs/registration" } },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/registration" } }
+      },
+      "required": ["type"]
+    },
+    "result": {
+      "properties": {
+        "type": { "const": "result" },
+        "id": { "type": "integer" },
+        "ok": { "type": "boolean" },
+        "result": {},
+        "error": { "type": "string" }
+      },
+      "required": ["type", "id", "ok"]
+    },
+    "ack": {
+      "properties": { "type": { "const": "ack" }, "seq": { "type": "integer", "minimum": 0 } },
+      "required": ["type", "seq"]
+    },
+    "heartbeat": {
+      "properties": { "type": { "const": "heartbeat" }, "drops": { "type": "integer", "minimum": 0 } },
+      "required": ["type"]
+    },
+    "hello_reply": {
+      "properties": {
+        "type": { "const": "hello_reply" },
+        "protocol": { "type": "integer" },
+        "lab": { "type": "string" },
+        "node": { "type": "string" },
+        "logLevel": { "enum": ["debug", "info", "warn", "error"] },
+        "routes": { "type": "array" }
+      },
+      "required": ["type", "protocol", "lab", "node", "logLevel", "routes"]
+    },
+    "invoke": {
+      "properties": {
+        "type": { "const": "invoke" },
+        "id": { "type": "integer" },
+        "kind": { "enum": ["inspector", "action"] },
+        "name": { "$ref": "#/$defs/name" },
+        "args": { "$ref": "#/$defs/object" }
+      },
+      "required": ["type", "id", "kind", "name"]
+    },
+    "deliver": {
+      "properties": {
+        "type": { "const": "deliver" },
+        "event": {
+          "type": "object",
+          "required": ["seq", "ts", "topic", "lab", "node", "data"]
+        }
+      },
+      "required": ["type", "event"]
+    },
+    "error": {
+      "properties": {
+        "type": { "const": "error" },
+        "code": { "enum": ["HELLO_REQUIRED", "PROTOCOL", "BAD_FRAME", "BAD_MESSAGE"] },
+        "message": { "type": "string" }
+      },
+      "required": ["type", "code", "message"]
+    }
+  }
+}
