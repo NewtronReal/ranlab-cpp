@@ -147,4 +147,20 @@ the host end received). Result:
 `vlans` key `"0"` is untagged; the EtherType is the one *inside* any VLAN tag, and
 `0x0000` counts frames with an 802.3 length instead of a type. `drops` are frames
 the kernel could not put in the ring because netd was behind. `running` false with
-an `error` means the interface is gone.
+an `error` means the interface is gone. `pcap` is `{"bytes", "segments", "error"}`
+for the port's pcapng ring, or `null` when netd keeps no rings.
+
+### `capture_window`
+Args: `lab`, `node`, `iface`. The port's pcapng ring. Result:
+`{"name", "segments": [{"bytes": n}, ...]}`, oldest first, **and one open file
+descriptor per segment attached to the response** (`SCM_RIGHTS` ancillary data on
+the frame's first byte). Read `bytes` bytes of each from offset 0 (`pread`). Those
+bytes are complete pcapng records; the file may already have more. The segments
+concatenate into one valid pcapng file (each starts its own section). The client
+owns the descriptors and must close them. A segment that rotation deletes stays
+readable through its descriptor. Errors: `ENOENT` (port not captured), `ENODATA`
+(netd runs without rings).
+
+Rings live in `--capture-dir` (default: `capture/` next to the socket), one
+directory per port (`<dir>/rl.../seg-NNNNNN.pcapng`, 0700/0600), at most 4 × 4 MiB
+per port. `capture_stop`, `delete_port` and `teardown` delete them.

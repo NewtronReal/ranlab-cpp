@@ -7,6 +7,7 @@
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
+#include <vector>
 
 #include "capture/worker.hpp"
 #include "netfab/switch_driver.hpp"
@@ -30,6 +31,12 @@ struct Context {
         std::unique_ptr<capture::Worker> worker;
     };
     std::map<std::string, CapturedPort> captures;
+    // Where capture_start puts each port's pcapng ring (one directory per port).
+    // Empty: no rings, counters only (the handler unit tests).
+    std::string capture_dir;
+    // File descriptors to send with the current response (SCM_RIGHTS). The
+    // server sends and closes them; a handler only fills this.
+    std::vector<int> outgoing_fds;
 };
 
 // Never throws: every failure becomes an error response.

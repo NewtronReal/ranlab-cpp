@@ -27,6 +27,8 @@ struct Options {
     std::string socket_path = "/run/ranlab/netd.sock";
     // Extra uids allowed to connect, besides root and netd's own uid.
     std::vector<unsigned> allow_uids;
+    // Where the per-port pcapng rings live. Empty: "capture" next to the socket.
+    std::string capture_dir;
 };
 
 // Result of parsing: either options, or an error message for the user.

@@ -27,7 +27,8 @@ int main(int argc, char* argv[]) {
             std::cout << usage();
             return kExitOk;
         case Action::kRun:
-            return run_server({parsed.options.socket_path, parsed.options.allow_uids});
+            return run_server({parsed.options.socket_path, parsed.options.allow_uids,
+                               parsed.options.capture_dir});
     }
     return kExitError;  // unreachable; keeps -Wreturn-type quiet on every compiler
 }

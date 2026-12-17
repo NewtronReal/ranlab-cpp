@@ -3,7 +3,7 @@
 namespace ranlab::netd {
 
 std::string usage() {
-    return "usage: ranlab-netd [--socket PATH] [--allow-uid UID]...\n"
+    return "usage: ranlab-netd [--socket PATH] [--capture-dir DIR] [--allow-uid UID]...\n"
            "       ranlab-netd --version\n"
            "       ranlab-netd --help\n"
            "\n"
@@ -11,7 +11,9 @@ std::string usage() {
            "requests from ranlab-api and manages veths, bridges, VLANs and capture.\n"
            "\n"
            "  --socket PATH     socket to listen on (default /run/ranlab/netd.sock)\n"
-           "  --allow-uid UID   also serve this uid (root and netd's own uid always may)\n";
+           "  --allow-uid UID   also serve this uid (root and netd's own uid always may)\n"
+           "  --capture-dir DIR pcapng rings, one directory per port\n"
+           "                    (default: capture/ next to the socket)\n";
 }
 
 ParseResult parse_args(const std::vector<std::string>& args) {
@@ -28,6 +30,12 @@ ParseResult parse_args(const std::vector<std::string>& args) {
                 return result;
             }
             result.options.socket_path = args[++i];
+        } else if (arg == "--capture-dir") {
+            if (i + 1 >= args.size() || args[i + 1].empty()) {
+                result.error = "--capture-dir needs a path";
+                return result;
+            }
+            result.options.capture_dir = args[++i];
         } else if (arg == "--allow-uid") {
             // Digits only: std::stoul would accept " 12", "12abc" and "-1".
             const std::string v = i + 1 < args.size() ? args[i + 1] : "";

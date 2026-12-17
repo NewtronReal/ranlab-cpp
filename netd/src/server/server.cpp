@@ -19,6 +19,7 @@
 #include <iostream>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <vector>
 
 #include "ipc/frame.hpp"
 #include "netlink/socket.hpp"
@@ -55,6 +56,39 @@ bool send_all(int fd, const std::string& data) {
 }
 
 bool send_json(int fd, const json& j) { return send_all(fd, ipc::encode_frame(j.dump())); }
+
+// Sends a response with file descriptors attached (SCM_RIGHTS). The kernel
+// installs *copies* of the descriptors in the receiving process, so the client
+// can read files it has no permission to open by name. The descriptors ride on
+// the first byte of the frame; the rest is sent normally. Closes `fds`.
+bool send_json_with_fds(int fd, const json& j, std::vector<int>& fds) {
+    const std::string frame = ipc::encode_frame(j.dump());
+    bool ok = true;
+    if (fds.empty()) {
+        ok = send_all(fd, frame);
+    } else {
+        std::vector<char> control(CMSG_SPACE(sizeof(int) * fds.size()));
+        iovec iov{const_cast<char*>(frame.data()), 1};
+        msghdr msg{};
+        msg.msg_iov = &iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = control.data();
+        msg.msg_controllen = control.size();
+        cmsghdr* cm = CMSG_FIRSTHDR(&msg);
+        cm->cmsg_level = SOL_SOCKET;
+        cm->cmsg_type = SCM_RIGHTS;
+        cm->cmsg_len = CMSG_LEN(sizeof(int) * fds.size());
+        std::memcpy(CMSG_DATA(cm), fds.data(), sizeof(int) * fds.size());
+        ssize_t n;
+        do {
+            n = ::sendmsg(fd, &msg, MSG_NOSIGNAL);
+        } while (n < 0 && errno == EINTR);
+        ok = n == 1 && send_all(fd, frame.substr(1));
+    }
+    for (const int f : fds) ::close(f);  // ours are closed; the client has its own
+    fds.clear();
+    return ok;
+}
 
 // Prepares `path` for bind(): removes a stale socket left by a crashed netd, but
 // never a regular file, and never a socket someone is still listening on.
@@ -124,6 +158,18 @@ int run_server(const ServerOptions& options) {
     const int sigfd = ::signalfd(-1, &sigs, SFD_CLOEXEC);
 
     if (!prepare_path(path)) return 1;
+    // pcapng rings: <capture dir>/<port>/seg-*.pcapng. 0700: captured traffic is
+    // private; the API gets it as file descriptors (capture_window), not by path.
+    ctx.capture_dir = options.capture_dir;
+    if (ctx.capture_dir.empty()) {
+        const auto slash = path.rfind('/');
+        ctx.capture_dir =
+            (slash == std::string::npos ? std::string(".") : path.substr(0, slash)) + "/capture";
+    }
+    if (::mkdir(ctx.capture_dir.c_str(), 0700) != 0 && errno != EEXIST) {
+        log_line("cannot create " + ctx.capture_dir + ": " + std::strerror(errno));
+        return 1;
+    }
     const int listener = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     sockaddr_un addr{};
     addr.sun_family = AF_UNIX;
@@ -222,7 +268,7 @@ int run_server(const ServerOptions& options) {
                               ? std::string(resp["result"].value("changed", false) ? "ok (changed)"
                                                                                    : "ok")
                               : resp["error"].value("message", std::string("error"))));
-                keep = send_json(c.fd, resp);
+                keep = send_json_with_fds(c.fd, resp, ctx.outgoing_fds);
             }
             if (!keep) {
                 ::close(c.fd);

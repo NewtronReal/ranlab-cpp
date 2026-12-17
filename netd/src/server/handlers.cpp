@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "capture/pcapng.hpp"
 #include "netfab/inventory.hpp"
 #include "netfab/link.hpp"
 #include "netfab/names.hpp"
@@ -320,7 +321,20 @@ json op_capture_start(const json& args, Context& ctx) {
         })) {
         throw Failed(Status::error(ENOENT, "capture " + port, "no such ranlab port"));
     }
-    auto worker = capture::Worker::start(port);
+    // A stopped worker and its ring go first: the ring's destructor removes the
+    // port's directory, which the new ring is about to use.
+    ctx.captures.erase(port);
+    std::unique_ptr<capture::PcapRing> ring;
+    if (!ctx.capture_dir.empty()) {
+        auto r = capture::PcapRing::open(
+            ctx.capture_dir + "/" + port,
+            capture::pcapng::file_header(port, alias, 262144,
+                                         std::string("ranlab-netd ") + kVersion),
+            {});
+        if (!r.ok()) throw Failed(r.status());
+        ring = std::move(r).value();
+    }
+    auto worker = capture::Worker::start(port, {}, std::move(ring));
     if (!worker.ok()) throw Failed(worker.status());
     ctx.captures[port] = Context::CapturedPort{lab, node, iface, std::move(worker).value()};
     return {{"name", port}, {"changed", true}};
@@ -331,6 +345,28 @@ json op_capture_stop(const json& args, Context& ctx) {
     const auto port =
         netfab::port_name(name_arg(args, "lab"), name_arg(args, "node"), iface_arg(args));
     return {{"name", port}, {"changed", ctx.captures.erase(port) > 0}};
+}
+
+// capture_window: the port's pcapng ring, as file descriptors (sent with the
+// response, oldest segment first) and how many bytes of each to read.
+json op_capture_window(const json& args, Context& ctx) {
+    only_fields(args, {"lab", "node", "iface"});
+    const auto port =
+        netfab::port_name(name_arg(args, "lab"), name_arg(args, "node"), iface_arg(args));
+    const auto it = ctx.captures.find(port);
+    if (it == ctx.captures.end()) {
+        throw Failed(Status::error(ENOENT, "capture window " + port, "port is not captured"));
+    }
+    const auto* ring = it->second.worker->pcap();
+    if (ring == nullptr) {
+        throw Failed(Status::error(ENODATA, "capture window " + port, "netd keeps no pcap rings"));
+    }
+    json segments = json::array();
+    for (const auto& piece : ring->snapshot()) {
+        ctx.outgoing_fds.push_back(piece.fd);
+        segments.push_back({{"bytes", piece.bytes}});
+    }
+    return {{"name", port}, {"segments", segments}};
 }
 
 // Cumulative counters since each worker started; the API turns them into rates.
@@ -347,6 +383,12 @@ json op_capture_stats(const json& args, Context& ctx) {
         entry["iface"] = p.iface;
         entry["running"] = p.worker->running();
         entry["error"] = p.worker->error();
+        if (const auto* ring = p.worker->pcap(); ring != nullptr) {
+            entry["pcap"] = {
+                {"bytes", ring->bytes()}, {"segments", ring->segments()}, {"error", ring->error()}};
+        } else {
+            entry["pcap"] = nullptr;
+        }
         ports.push_back(std::move(entry));
     }
     return {{"ports", ports}};
@@ -438,6 +480,8 @@ json handle_request(const json& request, Context& ctx) {
             result = op_capture_stop(args, ctx);
         else if (op == "capture_stats")
             result = op_capture_stats(args, ctx);
+        else if (op == "capture_window")
+            result = op_capture_window(args, ctx);
         else
             return error_response(id, ENOSYS, "unknown op: " + op);
         return {{"id", id}, {"ok", true}, {"result", result}};
