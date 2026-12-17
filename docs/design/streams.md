@@ -23,8 +23,8 @@ declarative and reproducible, just like `links[]`.
 
 ```
 ru1 SDK ──▶ ranlab-api bus ──┬──▶ UI / CLI (WebSocket)
-                          ├──▶ external tools (SSE: GET /api/v1/streams)
-                          └──▶ smo SDK (Deliver over smo's agent.sock)
+                             ├──▶ external tools (SSE: GET /api/v1/streams)
+                             └──▶ smo SDK (Deliver over smo's agent.sock)
 ```
 
 ### lab.json: who receives what
