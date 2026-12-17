@@ -243,6 +243,19 @@ def test_init_binary_path_is_made_absolute(monkeypatch, tmp_path):
     assert found is not None and found.is_absolute()
 
 
+def test_init_can_be_turned_off(monkeypatch, tmp_path):
+    from ranlab_controller.runtime import init
+
+    fake_static = tmp_path / "ranlab-init"  # where the repo build would be found
+    fake_static.write_bytes(b"")
+    monkeypatch.setattr(init, "_CANDIDATES", (fake_static,))
+    monkeypatch.setattr(init, "is_static_elf", lambda p: True)
+    monkeypatch.delenv("RANLAB_INIT_BINARY", raising=False)
+    assert init.find_init_binary() == fake_static.resolve()
+    monkeypatch.setenv("RANLAB_INIT_BINARY", "off")
+    assert init.find_init_binary() is None
+
+
 def test_dynamic_init_binary_is_refused(monkeypatch):
     from ranlab_controller.runtime import init
 

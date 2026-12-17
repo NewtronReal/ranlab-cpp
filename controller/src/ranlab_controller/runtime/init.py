@@ -55,10 +55,16 @@ def is_static_elf(path: Path) -> bool:
 def find_init_binary() -> Path | None:
     """RANLAB_INIT_BINARY if set (must exist and be static), else the repo build, else None.
 
+    RANLAB_INIT_BINARY=off means no init: commands run directly, without waiting
+    for interfaces. That is for fabrics that only pretend (scripts/fake-netd.py
+    --dry-fabric), where the interfaces never appear and init would give up.
+
     The path is always made absolute: Docker treats a bind-mount source without a
     leading "/" as the name of a volume, not as a file.
     """
     explicit = os.environ.get("RANLAB_INIT_BINARY")
+    if explicit == "off":
+        return None
     if explicit:
         p = Path(explicit).resolve()
         if not p.is_file():
