@@ -1,6 +1,6 @@
 # ADR 0002: C++ privileged core, Python controller
 
-- **Status:** accepted
+- **Status:** accepted (dependency choices refined by [ADR 0003](0003-fewer-dependencies.md))
 - **Date:** 2026-12-17
 - **Supersedes:** [ADR 0001](0001-go-controller.md)
 
