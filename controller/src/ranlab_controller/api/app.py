@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import FastAPI, Path, Query, Request, Response
+from fastapi import FastAPI, Path, Query, Request, Response, WebSocket
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
@@ -34,6 +34,7 @@ from .models import (
     Topology,
 )
 from .service import LabService, StoredLab
+from .stream import stream_events
 
 MAX_BODY = 1 << 20
 LAB_NAME = r"^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$"
@@ -194,6 +195,16 @@ def create_app(service: LabService, health: Any = None, bus: EventBus | None = N
         log: EventLog = app.state.bus.log
         events = await run_in_threadpool(log.after, after, lab=lab, topics=topic, limit=limit)
         return {"events": [e.to_dict() for e in events], "last_seq": log.last_seq()}
+
+    @app.websocket("/api/v1/ws")
+    async def ws_events(
+        ws: WebSocket,
+        after: Annotated[int, Query(ge=0)] = 0,
+        lab: Annotated[str | None, Query(pattern=LAB_NAME)] = None,
+        topic: Annotated[list[str] | None, Query()] = None,
+    ) -> None:
+        """Event stream; see api/stream.py. (WebSockets don't appear in OpenAPI.)"""
+        await stream_events(ws, app.state.bus, after, lab, topic or [])
 
     # -- OpenAPI: publish the Lab request schema in components -------------------
 

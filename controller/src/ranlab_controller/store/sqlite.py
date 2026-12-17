@@ -229,6 +229,12 @@ class EventLog:
             for r in rows
         ]
 
+    def first_seq(self) -> int | None:
+        """The oldest seq still stored (older ones were trimmed), or None if empty."""
+        with self._db.lock:
+            row = self._db.conn.execute("SELECT min(seq) FROM events").fetchone()
+        return None if row[0] is None else int(row[0])
+
     def last_seq(self) -> int:
         with self._db.lock:
             row = self._db.conn.execute("SELECT max(seq) FROM events").fetchone()
