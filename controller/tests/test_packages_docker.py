@@ -16,6 +16,7 @@ docker = pytest.importorskip("docker")
 
 from fakes import FakeNetd  # noqa: E402
 from ranlab_controller import reconcile  # noqa: E402
+from ranlab_controller.agenthub import AgentHub  # noqa: E402
 from ranlab_controller.lab import parse  # noqa: E402
 from ranlab_controller.packages.build import build_package  # noqa: E402
 from ranlab_controller.packages.images import (  # noqa: E402
@@ -28,6 +29,7 @@ from ranlab_controller.packages.store import PackageStore  # noqa: E402
 from ranlab_controller.runtime import DockerRuntime  # noqa: E402
 from ranlab_controller.runtime.init import find_init_binary  # noqa: E402
 from ranlab_controller.store import Database  # noqa: E402
+from test_agenthub import Recorder  # noqa: E402
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples/nodes/dummy-oru"
 
@@ -51,7 +53,9 @@ def store(tmp_path: Path, client):
             client.images.remove(image_tag(r), force=True)
 
 
-def test_dummy_oru_deploys_from_its_zip(client, store: PackageStore):
+def test_dummy_oru_deploys_from_its_zip_and_reports_stages(
+    client, store: PackageStore, tmp_path: Path
+):
     data, _, _ = build_package(EXAMPLE)
     record, _ = store.import_bytes(data)
     resolver = PackageResolver(store, client)
@@ -75,8 +79,13 @@ def test_dummy_oru_deploys_from_its_zip(client, store: PackageStore):
         )
     )
     rt = DockerRuntime(client)
+    rec = Recorder()
+    hub = AgentHub(rec, tmp_path / "agents")
+    hub.start()
     try:
-        report = reconcile.up(lab, rt, FakeNetd(), find_init_binary(), packages=resolver)
+        report = reconcile.up(
+            lab, rt, FakeNetd(), find_init_binary(), packages=resolver, agents=hub
+        )
         c = client.containers.get(report.containers[0].id)
         assert c.labels["io.ranlab.package"] == "dummy-oru@1.2.0"
         assert "NET_RAW" in c.attrs["HostConfig"]["CapAdd"]
@@ -89,8 +98,26 @@ def test_dummy_oru_deploys_from_its_zip(client, store: PackageStore):
             time.sleep(0.1)
         assert "stage boot" in logs and "stage carrier-active" in logs, logs
         assert "build type: debug" in logs  # build.args reached the Dockerfile
+        assert "ranlab connected" in logs
+
+        # The Phase 20 gate: the stages arrive as events, through the SDK and the hub.
+        def stages(events):
+            return [(d["name"], d["status"]) for t, _, _, d in events if t == "node.stage"]
+
+        want = [
+            (s, st)
+            for s in ("boot", "netconf-up", "ptp-locked", "carrier-active")
+            for st in ("running", "ok")
+        ]
+        deadline = time.monotonic() + 30
+        while stages(rec.events) != want and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert stages(rec.events) == want
+        assert rec.events[0][3]["state"] == "connected" and rec.events[0][3]["sdk"] == "python"
+        assert {(lab_, node) for _, lab_, node, _ in rec.events} == {(name, "ru1")}
     finally:
-        rt.remove_lab(name)
+        reconcile.down(name, rt, FakeNetd(), hub)
+        hub.stop()
 
 
 def test_a_failing_build_reports_the_docker_output(client, store: PackageStore, tmp_path: Path):

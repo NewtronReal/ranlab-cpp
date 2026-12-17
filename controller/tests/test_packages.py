@@ -172,9 +172,32 @@ def test_build_is_reproducible_and_keeps_exec_bits(tmp_path: Path):
     a, m, archive = build_package(EXAMPLE)
     b, _, _ = build_package(EXAMPLE)
     assert a == b and m.ref == "dummy-oru@1.2.0"
-    assert archive.executable == {"context/oru-sim"}
+    assert archive.executable == {"context/oru_sim.py"}
     archive.extract(tmp_path / "x")
-    assert (tmp_path / "x/context/oru-sim").stat().st_mode & 0o111
+    assert (tmp_path / "x/context/oru_sim.py").stat().st_mode & 0o111
+    # node.json says sdk.language = python: the SDK is in the zip, not in the directory.
+    assert "context/ranlab/_node.py" in archive.files
+    assert not (EXAMPLE / "context/ranlab").exists()
+
+
+def test_sdk_vendoring_rules(tmp_path: Path, monkeypatch):
+    from ranlab_controller.packages import build
+
+    d = tmp_path / "pkg"
+    (d / "context/ranlab").mkdir(parents=True)
+    (d / "Dockerfile").write_text("FROM alpine\n")
+    (d / "apis").mkdir()
+    (d / "apis/openapi.yaml").write_text("openapi: 3.1.0\n")
+    (d / "node.json").write_text(json.dumps(MANIFEST))
+    (d / "context/ranlab/__init__.py").write_text("# the package's own SDK copy\n")
+    _, _, archive = build_package(d)  # its own copy wins
+    assert archive.read("context/ranlab/__init__.py") == b"# the package's own SDK copy\n"
+    assert "context/ranlab/_node.py" not in archive.files
+    (d / "context/ranlab/__init__.py").unlink()
+    (d / "context/x").write_text("x")
+    monkeypatch.setattr(build, "python_sdk_files", lambda: None)  # SDK not installed
+    with pytest.raises(PackageError, match="requires the ranlab Python SDK"):
+        build_package(d)
 
 
 def test_build_refuses_symlinks_and_bad_manifests(tmp_path: Path):
