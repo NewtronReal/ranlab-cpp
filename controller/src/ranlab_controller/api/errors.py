@@ -62,6 +62,16 @@ class Upstream(ApiError):
     status = 502
 
 
+class TooManyRequests(ApiError):
+    status = 429
+
+
+class GatewayTimeout(ApiError):
+    """A node didn't answer in time."""
+
+    status = 504
+
+
 class Unavailable(ApiError):
     """Docker or netd can't be reached."""
 

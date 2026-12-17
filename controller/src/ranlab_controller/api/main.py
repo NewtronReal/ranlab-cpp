@@ -60,7 +60,7 @@ def build_app(netd_socket: str | None = None, db_path: str | None = None) -> Fas
     )
     for name in service.recover():
         print(f"ranlab-api: lab {name!r} was interrupted by a restart; marked failed")
-    app = create_app(service, health=health, bus=bus, packages=packages)
+    app = create_app(service, health=health, bus=bus, packages=packages, agents=hub)
     app.router.on_startup.append(lambda: _start_hub(hub, service))
     app.router.on_shutdown.append(hub.stop)
     return app

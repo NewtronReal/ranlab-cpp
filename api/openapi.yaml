@@ -536,6 +536,171 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: Service Unavailable
+  /api/v1/labs/{lab}/nodes/{node}/apis:
+    get:
+      tags:
+      - nodes
+      summary: Node Apis
+      description: 'The node''s API catalog: APIs its package declares, and the inspectors and
+
+        actions its SDK registered (if it is connected).'
+      operationId: node_apis_api_v1_labs__lab__nodes__node__apis_get
+      parameters:
+      - name: lab
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$
+          description: lab name
+          title: Lab
+        description: lab name
+      - name: node
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$
+          description: node name (unique within its lab)
+          title: Node
+        description: node name (unique within its lab)
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CatalogEntry'
+                title: Response Node Apis Api V1 Labs  Lab  Nodes  Node  Apis Get
+        '404':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Not Found
+        '409':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Conflict
+        '422':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Unprocessable Content
+        '502':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Bad Gateway
+        '503':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Service Unavailable
+  /api/v1/labs/{lab}/nodes/{node}/invoke:
+    post:
+      tags:
+      - nodes
+      summary: Invoke
+      description: 'Call an inspector (read state) or an action (do something) on a node,
+
+        through its SDK connection. Action arguments are checked against the
+
+        action''s ``inputSchema`` before the node sees them.'
+      operationId: invoke_api_v1_labs__lab__nodes__node__invoke_post
+      parameters:
+      - name: lab
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$
+          description: lab name
+          title: Lab
+        description: lab name
+      - name: node
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$
+          description: node name (unique within its lab)
+          title: Node
+        description: node name (unique within its lab)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvokeRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvokeResult'
+        '404':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Not Found
+        '409':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Conflict
+        '422':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Unprocessable Content
+        '502':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Bad Gateway
+        '503':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Service Unavailable
+        '429':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Too Many Requests
+        '504':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Gateway Timeout
   /api/v1/events:
     get:
       tags:
@@ -599,6 +764,72 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
+    CatalogEntry:
+      properties:
+        node:
+          type: string
+          title: Node
+        source:
+          type: string
+          enum:
+          - manifest
+          - sdk
+          title: Source
+        kind:
+          type: string
+          enum:
+          - api
+          - inspector
+          - action
+          title: Kind
+        name:
+          type: string
+          title: Name
+        protocol:
+          type: string
+          title: Protocol
+          description: http, grpc, netconf, or ranlab (via the SDK)
+        port:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Port
+        spec:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Spec
+        ui:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Ui
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        inputSchema:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Inputschema
+        outputSchema:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Outputschema
+      type: object
+      required:
+      - node
+      - source
+      - kind
+      - name
+      - protocol
+      title: CatalogEntry
+      description: One way to talk to a node (README, API discovery).
     ContainerInfo:
       properties:
         node:
@@ -760,6 +991,60 @@ components:
       - docker
       - netd
       title: Health
+    InvokeRequest:
+      properties:
+        kind:
+          type: string
+          enum:
+          - inspector
+          - action
+          title: Kind
+        name:
+          type: string
+          pattern: ^[A-Za-z0-9_.:-]{1,64}$
+          title: Name
+        args:
+          additionalProperties: true
+          type: object
+          title: Args
+          description: actions only
+        timeout:
+          type: number
+          maximum: 120.0
+          exclusiveMinimum: 0.0
+          title: Timeout
+          description: seconds
+          default: 10.0
+      type: object
+      required:
+      - kind
+      - name
+      title: InvokeRequest
+    InvokeResult:
+      properties:
+        lab:
+          type: string
+          title: Lab
+        node:
+          type: string
+          title: Node
+        kind:
+          type: string
+          title: Kind
+        name:
+          type: string
+          title: Name
+        result:
+          title: Result
+          description: whatever the node's function returned (JSON)
+      type: object
+      required:
+      - lab
+      - node
+      - kind
+      - name
+      - result
+      title: InvokeResult
     LabDetail:
       properties:
         name:

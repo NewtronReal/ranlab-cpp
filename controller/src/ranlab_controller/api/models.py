@@ -3,7 +3,7 @@ which the frontend's TypeScript client is generated from (Phase 24)."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -26,6 +26,37 @@ class PackageInfo(BaseModel):
     sha256: str = Field(description="digest of the .rlpkg file; identifies it exactly")
     imported: str
     manifest: dict[str, Any] = Field(description="node.json")
+
+
+class InvokeRequest(BaseModel):
+    kind: Literal["inspector", "action"]
+    name: str = Field(pattern=r"^[A-Za-z0-9_.:-]{1,64}$")
+    args: dict[str, Any] = Field(default_factory=dict, description="actions only")
+    timeout: float = Field(default=10.0, gt=0, le=120, description="seconds")
+
+
+class InvokeResult(BaseModel):
+    lab: str
+    node: str
+    kind: str
+    name: str
+    result: Any = Field(description="whatever the node's function returned (JSON)")
+
+
+class CatalogEntry(BaseModel):
+    """One way to talk to a node (README, API discovery)."""
+
+    node: str
+    source: Literal["manifest", "sdk"]
+    kind: Literal["api", "inspector", "action"]
+    name: str
+    protocol: str = Field(description="http, grpc, netconf, or ranlab (via the SDK)")
+    port: int | None = None
+    spec: str | None = None
+    ui: str | None = None
+    description: str | None = None
+    inputSchema: dict[str, Any] | None = None
+    outputSchema: dict[str, Any] | None = None
 
 
 class LabSummary(BaseModel):

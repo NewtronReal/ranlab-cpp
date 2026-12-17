@@ -389,7 +389,7 @@ Only declared ports are probed. Never port-scan.
 }
 ```
 
-"Try it" in the UI calls `POST /api/v1/nodes/{node}/invoke`. The controller proxies the call and logs it as an event on the node's timeline.
+"Try it" in the UI calls `POST /api/v1/labs/{lab}/nodes/{node}/invoke`. The controller proxies the call and logs it as an event on the node's timeline.
 
 ---
 
@@ -404,8 +404,8 @@ Only declared ports are probed. Never port-scan.
 | `POST /api/v1/labs/{lab}/destroy` | Tear down a lab |
 | `GET /api/v1/labs/{lab}/topology` | Nodes, ports, links, VLANs, status |
 | `PATCH /api/v1/labs/{lab}/links/{link}` | Change VLANs, link state, impairments |
-| `GET /api/v1/nodes/{node}/apis` | The node's API catalog |
-| `POST /api/v1/nodes/{node}/invoke` | Call an API, inspector or action |
+| `GET /api/v1/labs/{lab}/nodes/{node}/apis` | The node's API catalog |
+| `POST /api/v1/labs/{lab}/nodes/{node}/invoke` | Call an inspector or action |
 | `GET /api/v1/ports/{port}/pcap` | Download a capture window |
 | `GET /api/v1/ws` | Event stream |
 

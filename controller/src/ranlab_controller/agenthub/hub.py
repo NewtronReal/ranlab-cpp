@@ -19,6 +19,7 @@ import os
 import shutil
 import stat
 import threading
+import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -43,6 +44,29 @@ class Publisher(Protocol):
 
 class AgentHubError(Exception):
     pass
+
+
+class NotConnected(AgentHubError):
+    """The node has no SDK session."""
+
+
+class UnknownTarget(AgentHubError):
+    """The node registered no inspector or action by that name."""
+
+
+class Busy(AgentHubError):
+    """Too many calls to this node are in flight."""
+
+
+class InvokeTimeout(AgentHubError):
+    pass
+
+
+class InvokeFailed(AgentHubError):
+    """The node ran the call and it raised."""
+
+
+MAX_PENDING = 16
 
 
 def default_agent_dir() -> Path:
@@ -73,6 +97,7 @@ class _Conn:
     session: Session
     writer: asyncio.StreamWriter
     ended: bool = False  # the disconnect event was already published
+    pending: dict[int, asyncio.Future[dict[str, Any]]] = field(default_factory=dict)
 
 
 @dataclass
@@ -96,6 +121,7 @@ class AgentHub:
         self._nodes: dict[tuple[str, str], _Node] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
+        self._next_id = 0
 
     # --- lifecycle (any thread) ------------------------------------------------
 
@@ -144,6 +170,21 @@ class AgentHub:
 
     def close_lab(self, lab: str) -> None:
         self._call(self._close_lab(lab))
+
+    def invoke(
+        self,
+        lab: str,
+        node: str,
+        kind: str,
+        name: str,
+        args: dict[str, Any] | None = None,
+        timeout: float = 10.0,
+    ) -> Any:
+        """Calls an inspector or action on the node and returns its result.
+
+        Raises NotConnected, UnknownTarget, Busy, InvokeTimeout or InvokeFailed.
+        """
+        return self._call(self._invoke(lab, node, kind, name, args or {}, timeout), timeout + 5)
 
     def session(self, lab: str, node: str) -> Session | None:
         n = self._nodes.get((lab, node))
@@ -208,6 +249,55 @@ class AgentHub:
         if n.tasks:
             await asyncio.gather(*n.tasks, return_exceptions=True)
 
+    async def _invoke(
+        self, lab: str, node: str, kind: str, name: str, args: dict[str, Any], timeout: float
+    ) -> Any:
+        n = self._nodes.get((lab, node))
+        conn = n.conn if n else None
+        if n is None or conn is None:
+            raise NotConnected(f"node {node!r} in lab {lab!r} has no SDK connection")
+        regs = conn.session.inspectors if kind == "inspector" else conn.session.actions
+        if not any(r.get("name") == name for r in regs):
+            have = ", ".join(sorted(r["name"] for r in regs)) or "none"
+            raise UnknownTarget(f"{node} has no {kind} {name!r} (registered: {have})")
+        if len(conn.pending) >= MAX_PENDING:
+            raise Busy(f"{node} already has {MAX_PENDING} calls in flight")
+        self._next_id += 1
+        call_id = self._next_id
+        fut: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+        conn.pending[call_id] = fut
+        started = time.monotonic()
+        outcome = "ok"
+        try:
+            msg = {"type": "invoke", "id": call_id, "kind": kind, "name": name, "args": args}
+            try:
+                await self._send(conn.writer, msg)
+                result = await asyncio.wait_for(fut, timeout)
+            except TimeoutError:
+                outcome = "timeout"
+                raise InvokeTimeout(
+                    f"{node} didn't answer {kind} {name!r} within {timeout:g} s"
+                ) from None
+            except (ConnectionError, RuntimeError) as e:
+                outcome = "disconnected"
+                raise NotConnected(f"{node} disconnected during the call") from e
+            if not result.get("ok"):
+                outcome = "failed"
+                raise InvokeFailed(str(result.get("error") or "the call failed"))
+            return result.get("result")
+        finally:
+            conn.pending.pop(call_id, None)
+            self._publish(
+                n,
+                "node.invoke",
+                {
+                    "kind": kind,
+                    "name": name,
+                    "outcome": outcome,
+                    "ms": round((time.monotonic() - started) * 1000, 1),
+                },
+            )
+
     def _publish(self, n: _Node, topic: str, data: dict[str, Any]) -> None:
         try:
             self._events.publish(topic, n.lab, n.node, data)
@@ -221,6 +311,9 @@ class AgentHub:
         conn.ended = True
         if n.conn is conn:
             n.conn = None
+        for fut in conn.pending.values():  # calls waiting on this session can't finish
+            if not fut.done():
+                fut.set_exception(ConnectionError("node disconnected"))
         conn.writer.close()
         self._publish(n, "node.agent", {"state": "disconnected", "reason": reason})
         log.info("%s/%s disconnected: %s", n.lab, n.node, reason)
@@ -371,8 +464,14 @@ class AgentHub:
                     self._publish(n, "node.agent", {"state": "drops", "drops": drops})
             case "hello":
                 pass  # a repeated hello changes nothing
-            case "result" | "ack":
-                pass  # Phases 21 and 21b
+            case "result":
+                conn = n.conn
+                fut = conn.pending.get(msg["id"]) if conn and conn.session is s else None
+                if fut is not None and not fut.done():
+                    fut.set_result(msg)
+                # else: late (timed out) or unknown id: nothing is waiting, drop it
+            case "ack":
+                pass  # Phase 21b
 
     async def _heartbeats(self, writer: asyncio.StreamWriter) -> None:
         with contextlib.suppress(ConnectionError, RuntimeError):

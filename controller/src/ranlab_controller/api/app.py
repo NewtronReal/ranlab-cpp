@@ -25,17 +25,23 @@ from ..store import Database, EventLog
 from .errors import (
     ApiError,
     Conflict,
+    GatewayTimeout,
     Invalid,
     NotFound,
     PayloadTooLarge,
+    TooManyRequests,
     UnsupportedMediaType,
+    Upstream,
 )
 from .events import EventBus
 from .models import (
+    CatalogEntry,
     DeployResult,
     DestroyResult,
     EventPage,
     Health,
+    InvokeRequest,
+    InvokeResult,
     LabDetail,
     LabSummary,
     PackageInfo,
@@ -53,6 +59,7 @@ ERRORS: dict[int | str, dict[str, Any]] = {
 }
 
 LabName = Path(pattern=LAB_NAME, description="lab name")
+NodeName = Path(pattern=LAB_NAME, description="node name (unique within its lab)")
 
 
 def _summary(s: StoredLab) -> dict[str, Any]:
@@ -84,6 +91,7 @@ def create_app(
     health: Any = None,
     bus: EventBus | None = None,
     packages: Any = None,  # packages.store.PackageStore
+    agents: Any = None,  # agenthub.AgentHub
 ) -> FastAPI:
     app = FastAPI(
         title="ranlab-api",
@@ -280,6 +288,119 @@ def create_app(
             return _package(await run_in_threadpool(_store().get, ref))
         except PackageNotFound as e:
             raise NotFound(str(e)) from e
+
+    def _node(lab: str, node: str) -> Any:  # -> lab.models.Node
+        stored = service.get(lab)  # NotFound for an unknown lab
+        for n in stored.lab.nodes:
+            if n.name == node:
+                return n
+        raise NotFound(f"lab {lab!r} has no node {node!r}")
+
+    @app.get(
+        "/api/v1/labs/{lab}/nodes/{node}/apis",
+        response_model=list[CatalogEntry],
+        responses=ERRORS,
+        tags=["nodes"],
+    )
+    async def node_apis(lab: str = LabName, node: str = NodeName) -> list[dict[str, Any]]:
+        """The node's API catalog: APIs its package declares, and the inspectors and
+        actions its SDK registered (if it is connected)."""
+        n = _node(lab, node)
+        out: list[dict[str, Any]] = []
+        if n.package and packages is not None:
+            from ..packages.store import PackageNotFound
+
+            try:
+                record = await run_in_threadpool(packages.get, n.package)
+            except PackageNotFound:
+                record = None
+            for api in (record.manifest.raw.get("apis") or []) if record else []:
+                out.append(
+                    {
+                        "node": node,
+                        "source": "manifest",
+                        "kind": "api",
+                        "name": api["name"],
+                        "protocol": api["protocol"],
+                        "port": api["port"],
+                        "spec": api.get("spec"),
+                    }
+                )
+        session = agents.session(lab, node) if agents is not None else None
+        if session is not None:
+            for kind, regs in (("inspector", session.inspectors), ("action", session.actions)):
+                for r in regs:
+                    out.append(
+                        {
+                            "node": node,
+                            "source": "sdk",
+                            "kind": kind,
+                            "name": r["name"],
+                            "protocol": "ranlab",
+                            "ui": r.get("ui"),
+                            "description": r.get("description"),
+                            "inputSchema": r.get("inputSchema"),
+                            "outputSchema": r.get("outputSchema"),
+                        }
+                    )
+        return out
+
+    @app.post(
+        "/api/v1/labs/{lab}/nodes/{node}/invoke",
+        response_model=InvokeResult,
+        responses={**ERRORS, 429: ERRORS[409], 504: ERRORS[409]},
+        tags=["nodes"],
+    )
+    async def invoke(
+        body: InvokeRequest, lab: str = LabName, node: str = NodeName
+    ) -> dict[str, Any]:
+        """Call an inspector (read state) or an action (do something) on a node,
+        through its SDK connection. Action arguments are checked against the
+        action's ``inputSchema`` before the node sees them."""
+        from jsonschema import Draft202012Validator
+        from jsonschema.exceptions import SchemaError
+
+        from .. import agenthub as ah
+
+        _node(lab, node)
+        session = agents.session(lab, node) if agents is not None else None
+        if session is None:
+            raise Conflict(
+                f"node {node!r} has no SDK connection (is it running, and using the SDK?)"
+            )
+        if body.kind == "action":
+            reg = next((a for a in session.actions if a.get("name") == body.name), None)
+            schema = reg.get("inputSchema") if reg else None
+            if schema:
+                try:
+                    errors = list(Draft202012Validator(schema).iter_errors(body.args))
+                except SchemaError as e:
+                    raise Upstream(f"{node} registered an invalid inputSchema: {e.message}") from e
+                if errors:
+                    raise Invalid(
+                        f"the arguments have {len(errors)} problem(s)",
+                        problems=[
+                            {"path": "/" + "/".join(map(str, e.path)), "message": e.message}
+                            for e in errors
+                        ],
+                    )
+        elif body.args:
+            raise Invalid("inspectors take no arguments", problems=[])
+        try:
+            result = await run_in_threadpool(
+                agents.invoke, lab, node, body.kind, body.name, body.args, body.timeout
+            )
+        except ah.UnknownTarget as e:
+            raise NotFound(str(e)) from e
+        except ah.NotConnected as e:
+            raise Conflict(str(e)) from e
+        except ah.Busy as e:
+            raise TooManyRequests(str(e)) from e
+        except ah.InvokeTimeout as e:
+            raise GatewayTimeout(str(e)) from e
+        except ah.InvokeFailed as e:
+            raise Upstream(f"{body.kind} {body.name!r} failed in {node}: {e}") from e
+        return {"lab": lab, "node": node, "kind": body.kind, "name": body.name, "result": result}
 
     @app.get("/api/v1/events", response_model=EventPage, tags=["events"])
     async def list_events(
