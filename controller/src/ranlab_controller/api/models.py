@@ -1,0 +1,106 @@
+"""Response bodies. Declaring them makes the OpenAPI spec describe real shapes,
+which the frontend's TypeScript client is generated from (Phase 24)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class Problem(BaseModel):
+    """RFC 9457 problem details; ``problems`` only on 422."""
+
+    type: str = "about:blank"
+    title: str
+    status: int
+    detail: str
+    problems: list[dict[str, Any]] | None = None
+
+
+class LabSummary(BaseModel):
+    name: str
+    description: str
+    status: str = Field(description="defined, deploying, deployed, destroying or failed")
+    error: str | None = None
+    nodes: int
+    links: int
+    updated: str
+
+
+class LabDetail(LabSummary):
+    definition: dict[str, Any] = Field(description="the lab file, with defaults filled in")
+
+
+class ContainerInfo(BaseModel):
+    node: str
+    name: str
+    id: str
+    pid: int
+
+
+class DeployResult(BaseModel):
+    lab: str
+    status: str
+    containers: list[ContainerInfo]
+    changed: list[str] = Field(description="fabric changes made; empty when already in place")
+
+
+class DestroyResult(BaseModel):
+    lab: str
+    status: str
+    containers_removed: int
+    links_deleted: list[str]
+
+
+class NodeContainerState(BaseModel):
+    name: str
+    id: str
+    pid: int
+    running: bool
+
+
+class TopologyNode(BaseModel):
+    name: str
+    image: str | None
+    package: str | None
+    container: NodeContainerState | None
+
+
+class TopologySwitch(BaseModel):
+    name: str
+    bridge: str | None
+    present: bool
+
+
+class TopologyLink(BaseModel):
+    id: str
+    node: str
+    iface: str
+    switch: str
+    mode: str
+    vlan: int | None
+    vlans: list[int] | None
+    mtu: int
+    state: str
+    port: str | None = Field(description="host interface name, when present")
+    present: bool
+    up: bool
+
+
+class Topology(BaseModel):
+    lab: str
+    status: str
+    error: str | None
+    nodes: list[TopologyNode]
+    switches: list[TopologySwitch]
+    links: list[TopologyLink]
+    warnings: list[str] = Field(description="parts that could not be observed, and why")
+
+
+class Health(BaseModel):
+    status: str = Field(description="ok, or degraded when Docker or netd is unreachable")
+    version: str
+    docker: str
+    netd: str
+    netd_capabilities: dict[str, bool] | None = None

@@ -1,0 +1,246 @@
+"""Lab operations, independent of HTTP.
+
+The HTTP layer (app.py) only translates requests and errors; everything that
+decides anything lives here, so it can be tested without a web server.
+
+Lab lifecycle::
+
+    defined --deploy--> deploying --> deployed --destroy--> destroying --> defined
+                             \\--> failed --deploy (retry) / destroy--> ...
+
+One lock per lab: a second deploy or destroy of the same lab while one is
+running is refused (409), instead of two reconcilers racing each other.
+Different labs proceed in parallel.
+"""
+
+from __future__ import annotations
+
+import enum
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Protocol
+
+from .. import reconcile
+from ..lab.models import Lab
+from ..netd import NetdError, NetdUnavailable
+from ..runtime import RuntimeError_
+from .errors import Conflict, NotFound, Unavailable, Upstream
+
+
+class LabStatus(enum.StrEnum):
+    DEFINED = "defined"
+    DEPLOYING = "deploying"
+    DEPLOYED = "deployed"
+    DESTROYING = "destroying"
+    FAILED = "failed"
+
+
+@dataclass
+class StoredLab:
+    lab: Lab
+    status: LabStatus = LabStatus.DEFINED
+    error: str | None = None
+    updated: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+class LabStore(Protocol):
+    def get(self, name: str) -> StoredLab | None: ...
+    def put(self, stored: StoredLab) -> None: ...
+    def delete(self, name: str) -> None: ...
+    def all(self) -> list[StoredLab]: ...
+
+
+class MemoryStore:
+    """Labs in a dict. Phase 15 replaces this with SQLite."""
+
+    def __init__(self) -> None:
+        self._labs: dict[str, StoredLab] = {}
+
+    def get(self, name: str) -> StoredLab | None:
+        return self._labs.get(name)
+
+    def put(self, stored: StoredLab) -> None:
+        self._labs[stored.lab.name] = stored
+
+    def delete(self, name: str) -> None:
+        self._labs.pop(name, None)
+
+    def all(self) -> list[StoredLab]:
+        return sorted(self._labs.values(), key=lambda s: s.lab.name)
+
+
+class NetdLike(reconcile.Netd, Protocol):
+    def list(self, lab: str | None = None) -> list[dict[str, Any]]: ...
+
+
+class RuntimeLike(reconcile.Runtime, Protocol):
+    def list_lab(self, lab: str) -> list[Any]: ...
+
+
+RuntimeFactory = Callable[[], RuntimeLike]
+NetdFactory = Callable[[], AbstractContextManager[NetdLike]]
+
+
+class LabService:
+    def __init__(
+        self,
+        store: LabStore,
+        runtime: RuntimeFactory,
+        netd: NetdFactory,
+        init_binary: Path | None = None,
+    ) -> None:
+        # Factories, not instances: creating the app must not need Docker or netd
+        # (OpenAPI export, health checks while they are down).
+        self._store = store
+        self._runtime = runtime
+        self._netd = netd
+        self._init = init_binary
+        self._locks: dict[str, threading.Lock] = {}
+        self._locks_guard = threading.Lock()
+        self._store_guard = threading.Lock()
+
+    # -- definitions -------------------------------------------------------------
+
+    def list(self) -> list[StoredLab]:
+        return self._store.all()
+
+    def get(self, name: str) -> StoredLab:
+        stored = self._store.get(name)
+        if stored is None:
+            raise NotFound(f"no lab named {name!r}")
+        return stored
+
+    def create(self, lab: Lab) -> StoredLab:
+        with self._store_guard:
+            if self._store.get(lab.name) is not None:
+                raise Conflict(f"a lab named {lab.name!r} already exists")
+            stored = StoredLab(lab=lab)
+            self._store.put(stored)
+            return stored
+
+    def delete(self, name: str) -> None:
+        with self._busy(name):
+            stored = self.get(name)
+            if stored.status not in (LabStatus.DEFINED,):
+                raise Conflict(f"lab {name!r} is {stored.status}; destroy it before deleting")
+            self._store.delete(name)
+
+    # -- deploy / destroy --------------------------------------------------------
+
+    def deploy(self, name: str) -> reconcile.UpReport:
+        with self._busy(name):
+            stored = self.get(name)
+            self._set(stored, LabStatus.DEPLOYING)
+            try:
+                with self._netd() as netd:
+                    report = reconcile.up(stored.lab, self._runtime(), netd, self._init)
+            except Exception as e:
+                self._set(stored, LabStatus.FAILED, str(e))
+                raise _translate(e) from e
+            self._set(stored, LabStatus.DEPLOYED)
+            return report
+
+    def destroy(self, name: str) -> reconcile.DownReport:
+        with self._busy(name):
+            stored = self.get(name)
+            self._set(stored, LabStatus.DESTROYING)
+            try:
+                with self._netd() as netd:
+                    report = reconcile.down(name, self._runtime(), netd)
+            except Exception as e:
+                self._set(stored, LabStatus.FAILED, str(e))
+                raise _translate(e) from e
+            self._set(stored, LabStatus.DEFINED)
+            return report
+
+    # -- observed state ----------------------------------------------------------
+
+    def topology(self, name: str) -> dict[str, Any]:
+        """The lab as defined, joined with what Docker and netd report right now."""
+        stored = self.get(name)
+        lab = stored.lab
+        warnings: list[str] = []
+        containers: dict[str, Any] = {}
+        links_by_alias: dict[str, dict[str, Any]] = {}
+        try:
+            containers = {c.node: c for c in self._runtime().list_lab(name)}
+        except RuntimeError_ as e:
+            warnings.append(f"docker: {e}")
+        try:
+            with self._netd() as netd:
+                links_by_alias = {link["alias"]: link for link in netd.list(name)}
+        except (NetdUnavailable, NetdError) as e:
+            warnings.append(f"netd: {e}")
+
+        def node_info(n: Any) -> dict[str, Any]:
+            c = containers.get(n.name)
+            container = (
+                {"name": c.name, "id": c.id, "pid": c.pid, "running": c.pid > 0} if c else None
+            )
+            return {"name": n.name, "image": n.image, "package": n.package, "container": container}
+
+        def switch_info(s: Any) -> dict[str, Any]:
+            link = links_by_alias.get(f"ranlab:{name}/{s.name}")
+            return {"name": s.name, "bridge": link["name"] if link else None, "present": bool(link)}
+
+        def link_info(li: Any) -> dict[str, Any]:
+            port = links_by_alias.get(f"ranlab:{name}/{li.node}/{li.iface}")
+            return {
+                "id": li.id,
+                "node": li.node,
+                "iface": li.iface,
+                "switch": li.switch,
+                "mode": li.mode,
+                "vlan": li.vlan,
+                "vlans": li.vlans,
+                "mtu": li.mtu,
+                "state": li.state,
+                "port": port["name"] if port else None,
+                "present": bool(port),
+                "up": bool(port and port["up"]),
+            }
+
+        return {
+            "lab": name,
+            "status": stored.status,
+            "error": stored.error,
+            "nodes": [node_info(n) for n in lab.nodes],
+            "switches": [switch_info(s) for s in lab.switches],
+            "links": [link_info(li) for li in lab.links],
+            "warnings": warnings,
+        }
+
+    # -- helpers -----------------------------------------------------------------
+
+    @contextmanager
+    def _busy(self, name: str) -> Iterator[None]:
+        with self._locks_guard:
+            lock = self._locks.setdefault(name, threading.Lock())
+        if not lock.acquire(blocking=False):
+            raise Conflict(f"lab {name!r} is busy with another operation; try again")
+        try:
+            yield
+        finally:
+            lock.release()
+
+    def _set(self, stored: StoredLab, status: LabStatus, error: str | None = None) -> None:
+        stored.status = status
+        stored.error = error
+        stored.updated = datetime.now(UTC)
+        self._store.put(stored)
+
+
+def _translate(e: Exception) -> Exception:
+    """Maps lower-layer failures to HTTP problems; other exceptions pass unchanged."""
+    if isinstance(e, NetdUnavailable):
+        return Unavailable(str(e))
+    if isinstance(e, NetdError):
+        return Upstream(str(e), code=e.code)
+    if isinstance(e, RuntimeError_):
+        msg = str(e)
+        return Unavailable(msg) if msg.startswith("cannot reach Docker") else Upstream(msg)
+    return e

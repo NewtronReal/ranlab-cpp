@@ -1,0 +1,171 @@
+"""ranlab-api over HTTP (FastAPI TestClient), with fake Docker and netd."""
+
+from __future__ import annotations
+
+import json
+import threading
+from pathlib import Path
+
+import pytest
+from fakes import FakeNetd, FakeRuntime
+from fastapi.testclient import TestClient
+from ranlab_controller.api import LabService, create_app
+from ranlab_controller.api.service import MemoryStore
+from ranlab_controller.lab import parse
+
+ROOT = Path(__file__).resolve().parents[2]
+LAB = (ROOT / "examples/labs/two-node-vlan.json").read_bytes()
+JSON = {"Content-Type": "application/json"}
+
+
+@pytest.fixture
+def env():
+    rt, nd = FakeRuntime(), FakeNetd()
+    service = LabService(MemoryStore(), lambda: rt, nd.session)
+    return TestClient(create_app(service)), rt, nd
+
+
+def create(client: TestClient, body: bytes = LAB):
+    return client.post("/api/v1/labs", content=body, headers=JSON)
+
+
+def test_create_get_list(env):
+    client, _, _ = env
+    r = create(client)
+    assert r.status_code == 201
+    assert r.headers["location"] == "/api/v1/labs/two-node-vlan"
+    assert r.json()["status"] == "defined" and r.json()["nodes"] == 3
+    detail = client.get("/api/v1/labs/two-node-vlan").json()
+    # Stored normalized: defaults are filled in, so clients never need to know them.
+    assert detail["definition"] == parse(LAB).model_dump(by_alias=True, exclude_none=True)
+    assert detail["definition"]["switches"] == [{"name": "sw0", "driver": "linux-bridge"}]
+    assert [s["name"] for s in client.get("/api/v1/labs").json()] == ["two-node-vlan"]
+
+
+def test_errors_are_problem_json(env):
+    client, _, _ = env
+    create(client)
+    r = create(client)
+    assert r.status_code == 409
+    assert r.headers["content-type"] == "application/problem+json"
+    assert r.json() == {
+        "type": "about:blank",
+        "title": "Conflict",
+        "status": 409,
+        "detail": "a lab named 'two-node-vlan' already exists",
+    }
+    assert client.get("/api/v1/labs/nope").status_code == 404
+    assert client.get("/api/v1/nothing-here").headers["content-type"] == "application/problem+json"
+
+
+def test_invalid_lab_lists_problems(env):
+    client, _, _ = env
+    bad = json.loads(LAB)
+    bad["links"][0]["vlan"] = 5000
+    bad["links"][1]["node"] = "ghost"
+    r = create(client, json.dumps(bad).encode())
+    assert r.status_code == 422
+    paths = {p["path"] for p in r.json()["problems"]}
+    assert any("vlan" in p for p in paths), paths
+
+
+def test_request_hygiene(env):
+    client, _, _ = env
+    assert (
+        client.post("/api/v1/labs", content=LAB, headers={"Content-Type": "text/plain"}).status_code
+        == 415
+    )
+    assert create(client, b"{" + b" " * (1 << 20) + b"}").status_code == 413
+    assert create(client, b"{not json").status_code == 422
+    assert client.get("/api/v1/labs/Bad_Name").status_code == 422
+
+
+def test_deploy_is_idempotent_and_topology_reflects_it(env):
+    client, _, _ = env
+    create(client)
+    r = client.post("/api/v1/labs/two-node-vlan/deploy")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "deployed"
+    assert [c["node"] for c in body["containers"]] == ["a", "b", "c"]
+    assert len(body["changed"]) == 4
+    again = client.post("/api/v1/labs/two-node-vlan/deploy").json()
+    assert again["changed"] == []
+
+    topo = client.get("/api/v1/labs/two-node-vlan/topology").json()
+    assert topo["warnings"] == []
+    assert all(n["container"]["running"] for n in topo["nodes"])
+    assert topo["switches"][0]["present"]
+    assert all(link["present"] and link["up"] for link in topo["links"])
+
+
+def test_destroy_then_delete(env):
+    client, rt, nd = env
+    create(client)
+    client.post("/api/v1/labs/two-node-vlan/deploy")
+    assert client.delete("/api/v1/labs/two-node-vlan").status_code == 409  # still deployed
+    r = client.post("/api/v1/labs/two-node-vlan/destroy")
+    assert r.json() == {
+        "lab": "two-node-vlan",
+        "status": "defined",
+        "containers_removed": 3,
+        "links_deleted": ["rlbr-sw0", "rlaeth1", "rlbeth1", "rlceth1"],
+    }
+    assert nd.links == {} and rt.list_lab("two-node-vlan") == []
+    assert client.delete("/api/v1/labs/two-node-vlan").status_code == 204
+    assert client.get("/api/v1/labs/two-node-vlan").status_code == 404
+
+
+def test_netd_down_is_503_and_marks_lab_failed(env):
+    client, _, nd = env
+    create(client)
+    nd.available = False
+    r = client.post("/api/v1/labs/two-node-vlan/deploy")
+    assert r.status_code == 503
+    assert "is ranlab-netd running" in r.json()["detail"]
+    lab = client.get("/api/v1/labs/two-node-vlan").json()
+    assert lab["status"] == "failed" and "ranlab-netd" in lab["error"]
+    topo = client.get("/api/v1/labs/two-node-vlan/topology").json()
+    assert any(w.startswith("netd:") for w in topo["warnings"])
+
+
+def test_netd_refusal_is_502_with_code(env):
+    client, _, nd = env
+    create(client)
+    nd.fail_ports_with = "EPERM"
+    r = client.post("/api/v1/labs/two-node-vlan/deploy")
+    assert r.status_code == 502 and r.json()["code"] == "EPERM"
+
+
+def test_concurrent_operations_on_one_lab_conflict(env):
+    client, _, nd = env
+    create(client)
+    nd.block = threading.Event()
+    first: dict = {}
+    t = threading.Thread(
+        target=lambda: first.update(r=client.post("/api/v1/labs/two-node-vlan/deploy"))
+    )
+    t.start()
+    assert nd.entered.wait(5)  # the first deploy is inside netd now
+    r = client.post("/api/v1/labs/two-node-vlan/destroy")
+    assert r.status_code == 409 and "busy" in r.json()["detail"]
+    nd.block.set()
+    t.join(5)
+    assert first["r"].status_code == 200
+
+
+def test_health_without_wiring(env):
+    client, _, _ = env
+    assert client.get("/api/v1/health").json()["status"] == "ok"
+
+
+def test_openapi_file_is_current():
+    import subprocess
+    import sys
+
+    r = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/export-openapi.py"), "--check"],
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 0, r.stderr

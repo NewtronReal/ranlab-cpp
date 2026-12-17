@@ -1,0 +1,86 @@
+"""Stateful fakes for Docker and netd, shared by the API tests."""
+
+from __future__ import annotations
+
+import threading
+from contextlib import contextmanager
+from typing import Any
+
+from ranlab_controller.netd import NetdError, NetdUnavailable
+from ranlab_controller.runtime import NodeContainer
+
+
+class FakeRuntime:
+    def __init__(self) -> None:
+        self.containers: dict[str, dict[str, NodeContainer]] = {}
+        self._next_pid = 1000
+
+    def ensure_network(self, lab: str) -> None:
+        self.containers.setdefault(lab, {})
+
+    def ensure_node(self, spec: Any) -> NodeContainer:
+        lab = dict(spec.labels)["io.ranlab.lab"]
+        nodes = self.containers.setdefault(lab, {})
+        if spec.hostname not in nodes:
+            self._next_pid += 1
+            nodes[spec.hostname] = NodeContainer(
+                node=spec.hostname, id=f"id-{spec.hostname}", name=spec.name, pid=self._next_pid
+            )
+        return nodes[spec.hostname]
+
+    def image_command(self, image: str) -> tuple[str, ...]:
+        return ("sleep", "infinity")
+
+    def list_lab(self, lab: str) -> list[NodeContainer]:
+        return sorted(self.containers.get(lab, {}).values(), key=lambda c: c.node)
+
+    def remove_lab(self, lab: str) -> int:
+        return len(self.containers.pop(lab, {}))
+
+
+class FakeNetd:
+    """Keeps links by alias, like the kernel would. ``block`` pauses ensure_switch."""
+
+    def __init__(self) -> None:
+        self.links: dict[str, dict[str, Any]] = {}
+        self.available = True
+        self.fail_ports_with: str | None = None
+        self.block: threading.Event | None = None
+        self.entered = threading.Event()
+
+    @contextmanager
+    def session(self):
+        if not self.available:
+            raise NetdUnavailable("no ranlab-netd socket at /x; is ranlab-netd running?")
+        yield self
+
+    def hello(self) -> dict[str, Any]:
+        caps = {"net_admin": True, "sys_admin": True, "sys_ptrace": True}
+        return {"protocol": 1, "version": "fake", "capabilities": caps}
+
+    def ensure_switch(self, lab: str, switch: str) -> dict[str, Any]:
+        self.entered.set()
+        if self.block is not None:
+            self.block.wait(5)
+        alias = f"ranlab:{lab}/{switch}"
+        changed = alias not in self.links
+        self.links.setdefault(alias, {"name": f"rlbr-{switch}", "alias": alias, "up": True})
+        return {"name": self.links[alias]["name"], "changed": changed}
+
+    def ensure_port(self, **a: Any) -> dict[str, Any]:
+        if self.fail_ports_with:
+            raise NetdError("ensure_port", self.fail_ports_with, 1, "refused by fake")
+        alias = f"ranlab:{a['lab']}/{a['node']}/{a['iface']}"
+        changed = alias not in self.links
+        self.links.setdefault(
+            alias, {"name": f"rl{a['node']}{a['iface']}", "alias": alias, "up": a["state"] == "up"}
+        )
+        return {"name": self.links[alias]["name"], "changed": changed}
+
+    def list(self, lab: str | None = None) -> list[dict[str, Any]]:
+        prefix = f"ranlab:{lab}/" if lab else "ranlab:"
+        return [link for a, link in self.links.items() if a.startswith(prefix)]
+
+    def teardown(self, lab: str) -> list[str]:
+        gone = [a for a in self.links if a.startswith(f"ranlab:{lab}/")]
+        return [self.links.pop(a)["name"] for a in gone]

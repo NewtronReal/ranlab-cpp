@@ -1,0 +1,199 @@
+"""The FastAPI application.
+
+Thin on purpose: each route parses the request, calls LabService, and shapes
+the answer. Blocking work (Docker, netd) runs in a thread pool
+(``run_in_threadpool``), so one slow deploy doesn't stall every other request on
+the event loop.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import FastAPI, Path, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.openapi.utils import get_openapi
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from .. import __version__
+from ..lab import LabFileError, LabValidationError, parse
+from ..lab.models import Lab
+from .errors import ApiError, Invalid, PayloadTooLarge, UnsupportedMediaType
+from .models import (
+    DeployResult,
+    DestroyResult,
+    Health,
+    LabDetail,
+    LabSummary,
+    Problem,
+    Topology,
+)
+from .service import LabService, StoredLab
+
+MAX_BODY = 1 << 20
+LAB_NAME = r"^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$"
+PROBLEM = "application/problem+json"
+ERRORS: dict[int | str, dict[str, Any]] = {
+    code: {"model": Problem, "content": {PROBLEM: {}}} for code in (404, 409, 422, 502, 503)
+}
+
+LabName = Path(pattern=LAB_NAME, description="lab name")
+
+
+def _summary(s: StoredLab) -> dict[str, Any]:
+    return {
+        "name": s.lab.name,
+        "description": s.lab.description,
+        "status": s.status,
+        "error": s.error,
+        "nodes": len(s.lab.nodes),
+        "links": len(s.lab.links),
+        "updated": s.updated.isoformat(),
+    }
+
+
+def create_app(service: LabService, health: Any = None) -> FastAPI:
+    app = FastAPI(
+        title="ranlab-api",
+        version=__version__,
+        description="Control plane for ranlab, an O-RAN node lab.",
+    )
+
+    # -- errors: one shape (problem+json) for everything --------------------------
+
+    @app.exception_handler(ApiError)
+    async def _api_error(_: Request, e: ApiError) -> JSONResponse:
+        return JSONResponse(e.body(), status_code=e.status, media_type=PROBLEM)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation(_: Request, e: RequestValidationError) -> JSONResponse:
+        problems = [
+            {"path": "/".join(str(p) for p in err["loc"]), "message": err["msg"]}
+            for err in e.errors()
+        ]
+        body = Invalid("the request is invalid", problems=problems).body()
+        return JSONResponse(body, status_code=422, media_type=PROBLEM)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http(_: Request, e: StarletteHTTPException) -> JSONResponse:
+        from http import HTTPStatus
+
+        body = {
+            "type": "about:blank",
+            "title": HTTPStatus(e.status_code).phrase,
+            "status": e.status_code,
+            "detail": str(e.detail),
+        }
+        return JSONResponse(body, status_code=e.status_code, media_type=PROBLEM)
+
+    # -- routes ----------------------------------------------------------------
+
+    @app.get("/api/v1/health", response_model=Health, tags=["system"])
+    async def get_health() -> dict[str, Any]:
+        """Whether Docker and netd are reachable. Always 200; see ``status``."""
+        if health is None:
+            return {"status": "ok", "version": __version__, "docker": "unknown", "netd": "unknown"}
+        return await run_in_threadpool(health)
+
+    @app.get("/api/v1/labs", response_model=list[LabSummary], tags=["labs"])
+    async def list_labs() -> list[dict[str, Any]]:
+        return [_summary(s) for s in service.list()]
+
+    @app.post(
+        "/api/v1/labs",
+        status_code=201,
+        response_model=LabSummary,
+        responses={**ERRORS, 413: ERRORS[409], 415: ERRORS[409]},
+        tags=["labs"],
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Lab"}}},
+            }
+        },
+    )
+    async def create_lab(request: Request, response: Response) -> dict[str, Any]:
+        """Store a lab definition (a ``lab.json`` document). Doesn't deploy it."""
+        if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
+            raise UnsupportedMediaType("send the lab file as application/json")
+        body = await request.body()
+        if len(body) > MAX_BODY:
+            raise PayloadTooLarge(f"lab files are limited to {MAX_BODY} bytes")
+        try:
+            lab = parse(body)  # the same schema + semantic checks as `ranlab validate`
+        except LabValidationError as e:
+            raise Invalid(
+                f"the lab has {len(e.problems)} problem(s)",
+                problems=[{"path": p.path, "message": p.message} for p in e.problems],
+            ) from e
+        except LabFileError as e:
+            raise Invalid(str(e), problems=[]) from e
+        stored = service.create(lab)
+        response.headers["Location"] = f"/api/v1/labs/{lab.name}"
+        return _summary(stored)
+
+    @app.get("/api/v1/labs/{lab}", response_model=LabDetail, responses=ERRORS, tags=["labs"])
+    async def get_lab(lab: str = LabName) -> dict[str, Any]:
+        s = service.get(lab)
+        return {**_summary(s), "definition": s.lab.model_dump(by_alias=True, exclude_none=True)}
+
+    @app.delete("/api/v1/labs/{lab}", status_code=204, responses=ERRORS, tags=["labs"])
+    async def delete_lab(lab: str = LabName) -> Response:
+        """Forget a lab definition. It must not be deployed."""
+        await run_in_threadpool(service.delete, lab)
+        return Response(status_code=204)
+
+    @app.post(
+        "/api/v1/labs/{lab}/deploy", response_model=DeployResult, responses=ERRORS, tags=["labs"]
+    )
+    async def deploy_lab(lab: str = LabName) -> dict[str, Any]:
+        """Bring the lab up. Idempotent: deploying a deployed lab changes nothing."""
+        report = await run_in_threadpool(service.deploy, lab)
+        return {
+            "lab": lab,
+            "status": service.get(lab).status,
+            "containers": [vars(c) for c in report.containers],
+            "changed": report.changed,
+        }
+
+    @app.post(
+        "/api/v1/labs/{lab}/destroy", response_model=DestroyResult, responses=ERRORS, tags=["labs"]
+    )
+    async def destroy_lab(lab: str = LabName) -> dict[str, Any]:
+        """Remove the lab's containers and fabric. The definition stays."""
+        report = await run_in_threadpool(service.destroy, lab)
+        return {
+            "lab": lab,
+            "status": service.get(lab).status,
+            "containers_removed": report.containers_removed,
+            "links_deleted": report.links_deleted,
+        }
+
+    @app.get(
+        "/api/v1/labs/{lab}/topology", response_model=Topology, responses=ERRORS, tags=["labs"]
+    )
+    async def get_topology(lab: str = LabName) -> dict[str, Any]:
+        """The lab as defined, joined with what Docker and netd report now."""
+        return await run_in_threadpool(service.topology, lab)
+
+    # -- OpenAPI: publish the Lab request schema in components -------------------
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema:
+            return app.openapi_schema
+        spec = get_openapi(
+            title=app.title, version=app.version, description=app.description, routes=app.routes
+        )
+        lab_schema = Lab.model_json_schema(
+            by_alias=True, ref_template="#/components/schemas/{model}"
+        )
+        schemas = spec.setdefault("components", {}).setdefault("schemas", {})
+        schemas.update(lab_schema.pop("$defs", {}))
+        schemas["Lab"] = lab_schema
+        app.openapi_schema = spec
+        return spec
+
+    app.openapi = openapi  # type: ignore[method-assign]
+    return app
