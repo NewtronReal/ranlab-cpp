@@ -22,11 +22,12 @@ An open-source lab for O-RAN node development. You describe nodes (O-RU, O-DU, P
 10. [Control-plane API and events](#control-plane-api-and-events)
 11. [Frontend](#frontend)
 12. [Repo layout and tech stack](#repo-layout-and-tech-stack)
-13. [Development environment (Asahi Linux, arm64)](#development-environment-asahi-linux-arm64)
-14. [Roadmap](#roadmap)
-15. [Risks and open decisions](#risks-and-open-decisions)
-16. [Notes for coding agents](#notes-for-coding-agents)
-17. [Prior art](#prior-art)
+13. [Run it with Docker Compose](#run-it-with-docker-compose)
+14. [Development environment (Asahi Linux, arm64)](#development-environment-asahi-linux-arm64)
+15. [Roadmap](#roadmap)
+16. [Risks and open decisions](#risks-and-open-decisions)
+17. [Notes for coding agents](#notes-for-coding-agents)
+18. [Prior art](#prior-art)
 
 ---
 
@@ -476,6 +477,8 @@ ranlab/
 ├── examples/labs/       fh-smoke.json and others
 ├── tests/e2e/           labs deployed and asserted in CI
 ├── scripts/preflight.sh host capability check
+├── docker/              api and netd image definitions
+├── compose.yaml         api (with the UI) + netd; compose.dry.yaml: no-root stand-in
 └── docs/                plan, design notes, ADRs
 ```
 
@@ -496,6 +499,23 @@ ranlab/
 | SDK Python | Pure Python |
 | Frontend | React, TypeScript, Vite, React Flow |
 | CI | GitHub Actions, plus a privileged runner for e2e |
+| Release | Multi-arch images (amd64, arm64) on GHCR from a version tag; `docker compose` |
+
+---
+
+## Run it with Docker Compose
+
+Two containers: **ranlab-api** (the API, the web UI, tshark, ranlab-init) and **ranlab-netd** (the fabric daemon).
+
+```sh
+docker compose up -d        # released images from GHCR; `--build` builds them from this checkout
+# open http://127.0.0.1:8080
+```
+
+- **netd** runs in the host's network and PID namespaces, as uid 10001. Its binary carries exactly four file capabilities (`NET_ADMIN`, `SYS_ADMIN`, `SYS_PTRACE`, `NET_RAW`), and `cap_add` puts them in the container's bounding set. Without them the kernel refuses to start it.
+- **The API** holds the Docker socket and has no authentication, so it listens on `127.0.0.1` only.
+- **State** (database, packages, agent sockets) lives in `RANLAB_STATE_DIR` (default `/var/lib/ranlab`). It is mounted at the same path inside the API container, because Docker resolves the bind mounts the API asks for on the host.
+- **Without root:** `docker compose -f compose.yaml -f compose.dry.yaml up -d --build` replaces netd with a stand-in that accepts every fabric request and reports synthetic traffic. The UI works; nodes get no lab interfaces.
 
 ---
 
