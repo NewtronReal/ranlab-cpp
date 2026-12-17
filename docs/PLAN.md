@@ -70,7 +70,7 @@ own branch against a mock server while P15–P23 continue.
 | # | Phase | Concepts | Gate |
 |---|---|---|---|
 | 17 ✅ | `.rlpkg` import: zip-slip, symlink, size and count caps | Untrusted input handling, path traversal attacks | Unit tests with crafted malicious zips all rejected |
-| 18 | Manifest validation, capability allowlist, sha256 store, image build cache, `ranlab pkg build`, `examples/nodes/dummy-oru` | Content addressing, Docker build API, least privilege | **README Phase 2 gate:** dummy O-RU deploys from its zip |
+| 18 ✅ | Manifest validation, capability allowlist, sha256 store, image build cache, `ranlab pkg build`, `examples/nodes/dummy-oru` | Content addressing, Docker build API, least privilege | **README Phase 2 gate:** dummy O-RU deploys from its zip |
 
 ⑂ P17–18 and P19–23 don't depend on each other; they can be parallel branches.
 
