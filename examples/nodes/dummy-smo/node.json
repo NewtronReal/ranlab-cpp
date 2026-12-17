@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "0.1",
+  "name": "dummy-smo",
+  "version": "0.1.0",
+  "kind": "smo",
+  "description": "Simulated SMO that prints the alarms (warn+ logs) the lab routes to it",
+  "build": { "dockerfile": "Dockerfile", "context": "context/" },
+  "runtime": { "command": ["/usr/bin/smo-sim"] },
+  "sdk": { "language": "python", "required": true },
+  "stages": ["boot", "listening"],
+  "health": { "type": "stage", "stage": "listening", "timeoutSec": 60 },
+  "ui": { "icon": "server" },
+  "consumes": ["node.log", "node.stage"]
+}

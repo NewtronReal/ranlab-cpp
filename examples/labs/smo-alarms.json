@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "0.1",
+  "name": "smo-alarms",
+  "description": "An O-RU's warn+ logs routed live to an SMO (stream routes, no fabric needed)",
+  "switches": [{ "name": "mgmt" }],
+  "nodes": [
+    { "name": "ru1", "package": "dummy-oru@1.2.0" },
+    { "name": "smo", "package": "dummy-smo@0.1.0" }
+  ],
+  "streams": [
+    {
+      "name": "ru-alarms-to-smo",
+      "from": { "nodes": ["ru1"], "topics": ["node.log", "node.stage"] },
+      "filter": { "minLevel": "warn" },
+      "to": { "node": "smo" },
+      "maxRatePerSec": 50
+    }
+  ]
+}
