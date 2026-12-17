@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ranlab-sdk"
+version = "0.1.0"
+description = "Report stages, metrics and logs from a node to ranlab (proto/agent.md)"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.9"
+dependencies = []  # standard library only: it goes into node images
+
+[tool.setuptools]
+packages = ["ranlab"]
+
+[tool.setuptools.package-data]
+ranlab = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

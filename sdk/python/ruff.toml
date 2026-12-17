@@ -1,0 +1,4 @@
+# The SDK runs inside node images, which may have an older Python than the
+# controller: keep it to 3.9 syntax (no match, no X | Y at runtime).
+extend = "../../ruff.toml"
+target-version = "py39"

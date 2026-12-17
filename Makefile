@@ -11,7 +11,7 @@ BIN  := $(VENV)/bin
 
 PRESET  ?= dev
 CXX_SRC := $(shell find netd -name '*.cpp' -o -name '*.hpp' 2>/dev/null)
-PY_SRC  := controller scripts init/tests
+PY_SRC  := controller scripts init/tests sdk/python
 
 INIT_CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror
 
@@ -25,7 +25,7 @@ $(PY):
 	$(BIN)/pip install -q --upgrade pip
 
 venv: $(PY) ## Create the virtualenv and install the controller in editable mode
-	$(BIN)/pip install -q -e "controller[dev,api]"
+	$(BIN)/pip install -q -e "controller[dev,api]" -e sdk/python
 
 lint: ## Check style: ruff for Python, clang-format for C++
 	$(BIN)/ruff check $(PY_SRC)
@@ -37,8 +37,9 @@ fmt: ## Auto-format Python and C++, apply safe lint fixes
 	$(BIN)/ruff check --fix $(PY_SRC)
 	$(BIN)/clang-format -i $(CXX_SRC)
 
-test: ## Run Python unit tests
+test: ## Run Python unit tests (controller and the Python SDK)
 	$(BIN)/pytest -q controller
+	$(BIN)/pytest -q sdk/python
 
 netd: ## Configure and build ranlab-netd (PRESET=dev or release)
 	cd netd && cmake --preset $(PRESET) && cmake --build --preset $(PRESET)
