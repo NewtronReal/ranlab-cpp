@@ -37,5 +37,6 @@ assumes the ones before it.
 | 25 | [Live topology view](25-topology.md) |
 | 26 | [Node view: stages, metrics, inspectors, actions](26-node-view.md) |
 | 27 | [Traffic and Packages views, the demo lab (Phase 4 gate)](27-traffic-packages-demo.md) |
+| 28 | [Runtime link changes: VLAN move, up/down, netem](28-runtime-links.md) |
 
 Architecture decisions are in [../adr](../adr). The order of work is in [../PLAN.md](../PLAN.md).
