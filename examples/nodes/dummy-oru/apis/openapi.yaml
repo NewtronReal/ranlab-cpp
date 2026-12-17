@@ -1,0 +1,12 @@
+openapi: 3.1.0
+info:
+  title: dummy-oru debug API
+  version: 1.2.0
+  description: Not implemented by the simulator yet; it shows how a package ships an API spec.
+paths:
+  /status:
+    get:
+      summary: Current stage and counters
+      responses:
+        "200":
+          description: OK

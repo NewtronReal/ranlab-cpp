@@ -1,0 +1,9 @@
+# Settings for the simulated O-RU (read by nothing yet; here to show the layout).
+carrier:
+  center_frequency_mhz: 3600
+  bandwidth_mhz: 100
+fronthaul:
+  interface: fh0
+  vlans: { user_plane: 100, control_plane: 101 }
+mplane:
+  interface: mp0
