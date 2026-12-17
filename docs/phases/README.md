@@ -19,5 +19,6 @@ assumes the ones before it.
 | 10 | [Nodes as Docker containers](10-docker.md) |
 | 11 | [ranlab-init, a tiny PID 1 in C](11-init.md) |
 | 12 | [netd as a server; `ranlab up` / `down`](12-netd-server.md) |
+| 13 | [The end-to-end test](13-e2e.md) |
 
 Architecture decisions are in [../adr](../adr). The order of work is in [../PLAN.md](../PLAN.md).

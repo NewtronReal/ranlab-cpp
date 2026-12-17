@@ -52,7 +52,7 @@ Added on request: tshark deep decode (P23b), node-to-node stream routes (P21b, s
 | 10 ✅ | api: Docker via docker-py: mgmt network, create/start/remove containers, get PID | Docker Engine API, labels for ownership | Container starts on `ranlab-mgmt-<lab>`, PID printed |
 | 11 ✅ | `init/ranlab-init` in C: static binary that waits for interfaces then `exec`s | Static linking, `execve`, PID 1 duties (signals, zombies) | Container waits until `fh0` appears, then runs its command |
 | 12 ✅ | `proto/netd.md`; netd Unix-socket server; Python netd client; reconciler; `ranlab up` / `ranlab down` | Privilege separation, length-prefixed JSON framing, declarative reconcile loops | `up` twice is a no-op; `down` removes everything |
-| 13 | `tests/e2e/two-node-vlan.sh` + run it in CI | E2E testing, privileged CI, cleanup on failure | **README Phase 1 gate.** Tag `v0.1.0` |
+| 13 🔶 | `tests/e2e/two-node-vlan.sh` + run it in CI (written; root steps run in CI; tag after the job is green) | E2E testing, privileged CI, cleanup on failure | **README Phase 1 gate.** Tag `v0.1.0` |
 
 ### Track C · API service
 
