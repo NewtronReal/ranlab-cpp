@@ -1,0 +1,232 @@
+"""Lab nodes as Docker containers, through the Docker Engine API (docker-py).
+
+Two layers:
+
+* Pure functions (``container_spec``, names, labels) decide *what* a node's
+  container should look like. They need no Docker and are unit tested.
+* ``DockerRuntime`` makes Docker match that decision, idempotently: calling
+  ``ensure_node`` twice leaves one container, and a changed spec replaces it.
+
+Ownership is recorded in labels, never guessed from names: everything ranlab
+creates carries ``io.ranlab.managed=true`` and ``io.ranlab.lab=<lab>``, and
+``remove_lab`` only deletes objects with both labels. A container someone
+happened to name ``ranlab-x-y`` is never touched.
+
+Networking: each lab gets one Docker network, ``ranlab-mgmt-<lab>``, for
+management traffic (the agent hub, logs). Fronthaul and other lab links are
+*not* Docker networks: netd adds them later as veths into the container's
+network namespace, which it finds through the PID returned here.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+from dataclasses import dataclass, field
+
+import docker
+import docker.errors
+from docker.models.containers import Container
+
+from ..lab.models import Lab, Node
+
+LABEL_MANAGED = "io.ranlab.managed"
+LABEL_LAB = "io.ranlab.lab"
+LABEL_NODE = "io.ranlab.node"
+LABEL_SPEC = "io.ranlab.spec"  # hash of the ContainerSpec the container was made from
+
+
+class RuntimeError_(Exception):  # trailing _ : the builtin RuntimeError is a different thing
+    """A container runtime operation failed. The message says which and why."""
+
+
+def mgmt_network_name(lab: str) -> str:
+    return f"ranlab-mgmt-{lab}"
+
+
+def container_name(lab: str, node: str) -> str:
+    return f"ranlab-{lab}-{node}"
+
+
+@dataclass(frozen=True)
+class ContainerSpec:
+    """Everything that decides a node's container. Equal specs, equal containers."""
+
+    name: str
+    image: str
+    command: tuple[str, ...] | None
+    hostname: str
+    env: tuple[tuple[str, str], ...]
+    labels: tuple[tuple[str, str], ...]
+    network: str
+    cap_add: tuple[str, ...] = field(default=())
+
+    def digest(self) -> str:
+        """A short, stable hash of the spec, stored as a label to detect drift."""
+        canonical = json.dumps(
+            {
+                "name": self.name,
+                "image": self.image,
+                "command": self.command,
+                "hostname": self.hostname,
+                "env": self.env,
+                "labels": self.labels,
+                "network": self.network,
+                "cap_add": self.cap_add,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(canonical.encode()).hexdigest()[:16]
+
+
+def container_spec(lab: Lab, node: Node, cap_add: tuple[str, ...] = ()) -> ContainerSpec:
+    """Decides the container for ``node``. Package nodes arrive in Phase 17."""
+    if node.image is None:
+        raise RuntimeError_(f"node {node.name!r}: package nodes are not supported yet; use 'image'")
+    env = {"RANLAB_LAB": lab.name, "RANLAB_NODE": node.name, **node.env}
+    return ContainerSpec(
+        name=container_name(lab.name, node.name),
+        image=node.image,
+        command=tuple(node.command) if node.command is not None else None,
+        hostname=node.name,
+        env=tuple(sorted(env.items())),
+        labels=tuple(
+            sorted({LABEL_MANAGED: "true", LABEL_LAB: lab.name, LABEL_NODE: node.name}.items())
+        ),
+        network=mgmt_network_name(lab.name),
+        cap_add=tuple(sorted(cap_add)),
+    )
+
+
+@dataclass(frozen=True)
+class NodeContainer:
+    node: str
+    id: str
+    name: str
+    pid: int  # the container's init process on the host; its netns is /proc/<pid>/ns/net
+
+
+class DockerRuntime:
+    def __init__(self, client: docker.DockerClient | None = None) -> None:
+        try:
+            self._client = client or docker.from_env()
+            self._client.ping()
+        except docker.errors.DockerException as e:
+            raise RuntimeError_(f"cannot reach Docker: {e}") from e
+
+    # -- networks ---------------------------------------------------------------
+
+    def ensure_network(self, lab: str) -> None:
+        name = mgmt_network_name(lab)
+        existing = self._client.networks.list(names=[name])
+        # names= is a substring filter in the Docker API, so compare exactly.
+        if any(n.name == name for n in existing):
+            return
+        try:
+            self._client.networks.create(
+                name,
+                driver="bridge",
+                labels={LABEL_MANAGED: "true", LABEL_LAB: lab},
+            )
+        except docker.errors.APIError as e:
+            raise RuntimeError_(f"create network {name}: {e.explanation or e}") from e
+
+    # -- containers -------------------------------------------------------------
+
+    def ensure_node(self, spec: ContainerSpec) -> NodeContainer:
+        """Makes the container match ``spec`` and be running. Returns its PID."""
+        digest = spec.digest()
+        current = self._find(spec.name)
+        if current is not None and current.labels.get(LABEL_SPEC) != digest:
+            current.remove(force=True)  # drifted: replace it
+            current = None
+        if current is None:
+            self._pull_if_missing(spec.image)
+            try:
+                current = self._client.containers.create(
+                    spec.image,
+                    command=list(spec.command) if spec.command is not None else None,
+                    name=spec.name,
+                    hostname=spec.hostname,
+                    environment=dict(spec.env),
+                    labels={**dict(spec.labels), LABEL_SPEC: digest},
+                    network=spec.network,
+                    cap_add=list(spec.cap_add) or None,
+                    detach=True,
+                )
+            except docker.errors.APIError as e:
+                raise RuntimeError_(f"create container {spec.name}: {e.explanation or e}") from e
+        if current.status != "running":
+            try:
+                current.start()
+            except docker.errors.APIError as e:
+                raise RuntimeError_(f"start container {spec.name}: {e.explanation or e}") from e
+        return self._describe(current)
+
+    def node_pid(self, lab: str, node: str) -> int:
+        c = self._find(container_name(lab, node))
+        if c is None:
+            raise RuntimeError_(f"node {node!r} of lab {lab!r} has no container")
+        return self._describe(c).pid
+
+    def list_lab(self, lab: str) -> list[NodeContainer]:
+        found = self._client.containers.list(
+            all=True, filters={"label": [f"{LABEL_MANAGED}=true", f"{LABEL_LAB}={lab}"]}
+        )
+        return sorted(
+            (self._describe(c, require_running=False) for c in found), key=lambda n: n.node
+        )
+
+    def remove_lab(self, lab: str) -> int:
+        """Removes the lab's containers and network. Idempotent. Returns containers removed."""
+        selector = {"label": [f"{LABEL_MANAGED}=true", f"{LABEL_LAB}={lab}"]}
+        removed = 0
+        for c in self._client.containers.list(all=True, filters=selector):
+            try:
+                c.remove(force=True)
+                removed += 1
+            except docker.errors.NotFound:
+                pass  # removed meanwhile
+        for n in self._client.networks.list(filters=selector):
+            with contextlib.suppress(docker.errors.NotFound):  # removed meanwhile
+                n.remove()
+        return removed
+
+    # -- helpers ----------------------------------------------------------------
+
+    def _find(self, name: str) -> Container | None:
+        try:
+            c = self._client.containers.get(name)
+        except docker.errors.NotFound:
+            return None
+        if c.labels.get(LABEL_MANAGED) != "true":
+            raise RuntimeError_(
+                f"a container named {name!r} exists but ranlab did not create it; "
+                "remove or rename it"
+            )
+        return c
+
+    def _pull_if_missing(self, image: str) -> None:
+        try:
+            self._client.images.get(image)
+        except docker.errors.ImageNotFound:
+            try:
+                self._client.images.pull(image)
+            except docker.errors.APIError as e:
+                raise RuntimeError_(f"pull {image}: {e.explanation or e}") from e
+
+    @staticmethod
+    def _describe(c: Container, require_running: bool = True) -> NodeContainer:
+        c.reload()  # attrs are a snapshot; refresh State.Pid
+        pid = int(c.attrs["State"]["Pid"])
+        if require_running and pid == 0:
+            state = c.attrs["State"]
+            raise RuntimeError_(
+                f"container {c.name} is not running (status {state.get('Status')}, "
+                f"exit code {state.get('ExitCode')}); see: docker logs {c.name}"
+            )
+        return NodeContainer(
+            node=c.labels.get(LABEL_NODE, ""), id=c.id or "", name=c.name or "", pid=pid
+        )

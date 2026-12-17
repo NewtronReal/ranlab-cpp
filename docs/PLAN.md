@@ -49,7 +49,7 @@ Added on request: tshark deep decode (P23b), node-to-node stream routes (P21b, s
 | 7 ✅ | netd: rtnetlink (hand-written, ADR 0003); hashed names (`rl3fa91c02`, `rlbr-<hash>`); bridge create/delete | Netlink messages and attributes, IFNAMSIZ, RAII for sockets, idempotency | GoogleTest unit tests; integration test in a user namespace |
 | 8 ✅ | netd: veth pair → move into a netns → rename → MTU → up | `setns(2)` per thread, `/proc/<pid>/ns/net`, file descriptors | Integration test creates and verifies `fh0` inside a netns |
 | 9 ✅ | netd: VLAN access/trunk membership; `SwitchDriver` abstract class | Bridge VLAN netlink API (`AF_BRIDGE`, `IFLA_BRIDGE_VLAN_INFO`), virtual interfaces in C++ | Integration test reproduces the P6 ping result |
-| 10 | api: Docker via docker-py: mgmt network, create/start/remove containers, get PID | Docker Engine API, labels for ownership | Container starts on `ranlab-mgmt-<lab>`, PID printed |
+| 10 ✅ | api: Docker via docker-py: mgmt network, create/start/remove containers, get PID | Docker Engine API, labels for ownership | Container starts on `ranlab-mgmt-<lab>`, PID printed |
 | 11 | `init/ranlab-init` in C: static binary that waits for interfaces then `exec`s | Static linking, `execve`, PID 1 duties (signals, zombies) | Container waits until `fh0` appears, then runs its command |
 | 12 | `proto/netd.proto`; netd Unix-socket server; Python netd client; reconciler; `ranlab up` / `ranlab down` | Privilege separation, protobuf framing, declarative reconcile loops | `up` twice is a no-op; `down` removes everything |
 | 13 | `tests/e2e/two-node-vlan.sh` + run it in CI | E2E testing, privileged CI, cleanup on failure | **README Phase 1 gate.** Tag `v0.1.0` |
