@@ -66,3 +66,30 @@ a { color: #3b6fd8; }
 .react-flow__edge.link.bad path { stroke: var(--bad); }
 .react-flow__edge.link.down path { stroke-dasharray: 6 4; }
 .warnings { color: var(--busy); font-size: 0.85rem; }
+
+/* Node page */
+.node-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 1rem; }
+.panel { border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem 1rem; margin: 0.75rem 0; }
+.panel h3 { margin-top: 0; }
+.panel header { display: flex; gap: 0.75rem; align-items: baseline; flex-wrap: wrap; margin-bottom: 0.5rem; }
+.panel header label, .panel header button { margin-left: auto; }
+.panel header label + button { margin-left: 0; }
+.stages { list-style: none; padding: 0; margin: 0; }
+.stage { display: grid; grid-template-columns: 8rem 1fr 9rem; gap: 0.5rem; align-items: center; padding: 0.15rem 0; }
+.stage-bar { height: 0.6rem; border-radius: 3px; background: var(--idle); min-width: 2px; }
+.stage.running .stage-bar { background: var(--busy); }
+.stage.ok .stage-bar { background: var(--ok); }
+.stage.failed .stage-bar { background: var(--bad); }
+.stage-status { font-size: 0.85rem; }
+.spark { color: #3b6fd8; vertical-align: middle; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 1rem; margin: 0; }
+.kv div { display: contents; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; font-variant-numeric: tabular-nums; }
+.json { background: var(--line); padding: 0.5rem; border-radius: 6px; overflow: auto; max-height: 20rem; font-size: 0.85rem; }
+.log { list-style: none; padding: 0; margin: 0; font-family: ui-monospace, monospace; font-size: 0.82rem; max-height: 24rem; overflow: auto; }
+.log .lvl-warn { color: var(--busy); }
+.log .lvl-error { color: var(--bad); }
+.field { display: inline-flex; flex-direction: column; margin: 0 1rem 0.5rem 0; font-size: 0.85rem; }
+.field textarea { min-width: 20rem; min-height: 4rem; font-family: ui-monospace, monospace; }
+.node-page h2 .stream { font-size: 0.8rem; margin-left: 0.75rem; font-weight: normal; }

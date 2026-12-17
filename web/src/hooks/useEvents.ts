@@ -18,6 +18,7 @@ export type StreamStatus = "connecting" | "replaying" | "live" | "closed";
 
 export interface EventOptions {
   lab?: string;
+  node?: string;
   topics?: string[];
   // Stream events with seq > after. null: not yet (no connection until the
   // caller knows where to start; see useLabs for why that order matters).
@@ -31,10 +32,17 @@ export interface EventOptions {
 
 export const MAX_BACKOFF_MS = 10_000;
 
-export function wsUrl(base: string, after: number, lab?: string, topics: string[] = []) {
+export function wsUrl(
+  base: string,
+  after: number,
+  lab?: string,
+  topics: string[] = [],
+  node?: string,
+) {
   const u = new URL("/api/v1/ws", base);
   u.searchParams.set("after", String(after));
   if (lab) u.searchParams.set("lab", lab);
+  if (node) u.searchParams.set("node", node);
   for (const t of topics) u.searchParams.append("topic", t);
   return u.toString();
 }
@@ -64,7 +72,7 @@ export function useEvents(opts: EventOptions): { status: StreamStatus; lastSeq: 
 
     const connect = () => {
       setStatus("replaying");
-      socket = new WS(wsUrl(opts.url ?? pageBase(), last, opts.lab, opts.topics));
+      socket = new WS(wsUrl(opts.url ?? pageBase(), last, opts.lab, opts.topics, opts.node));
       socket.onmessage = (msg: MessageEvent) => {
         const m = JSON.parse(String(msg.data));
         if (m.type === "live") {
@@ -93,7 +101,7 @@ export function useEvents(opts: EventOptions): { status: StreamStatus; lastSeq: 
       setStatus("closed");
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reconnect only when the filter changes
-  }, [ready, opts.lab, topicsKey, opts.url, opts.WebSocketImpl]);
+  }, [ready, opts.lab, opts.node, topicsKey, opts.url, opts.WebSocketImpl]);
 
   return { status, lastSeq };
 }

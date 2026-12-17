@@ -35,5 +35,6 @@ assumes the ones before it.
 | 23b | [Deep decode with tshark](23b-tshark.md) |
 | 24 | [Web UI scaffold, generated client, live events](24-web-scaffold.md) |
 | 25 | [Live topology view](25-topology.md) |
+| 26 | [Node view: stages, metrics, inspectors, actions](26-node-view.md) |
 
 Architecture decisions are in [../adr](../adr). The order of work is in [../PLAN.md](../PLAN.md).

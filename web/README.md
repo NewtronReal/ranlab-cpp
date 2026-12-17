@@ -21,8 +21,10 @@ cd web && npm run dev   # http://localhost:5173, /api proxied to :8080
 ## Trying it without root
 
 `scripts/fake-netd.py` speaks netd's protocol and pretends a lab is wired. It
-reports the switches and ports as present, with steadily growing counters. It
-refuses every change, and touches nothing on the host:
+reports the switches and ports as present, with steadily growing counters. With
+`--dry-fabric` it also accepts and records changes, so a real deploy works
+(containers start; veths and bridges exist only in the fake). It touches nothing
+on the host:
 
 ```sh
 scripts/fake-netd.py --socket /tmp/fake-netd.sock --lab examples/labs/two-node-vlan.json &

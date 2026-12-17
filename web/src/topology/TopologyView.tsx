@@ -20,7 +20,9 @@ function LabNode({ data }: NodeProps) {
       <Handle type="source" position={Position.Left} id="left" />
       <Handle type="source" position={Position.Right} id="right" />
       <span className={`dot ${d.health}`} aria-label={d.health} />
-      <strong>{d.name}</strong>
+      <a className="nodrag" href={`#/labs/${encodeURIComponent(d.lab)}/nodes/${encodeURIComponent(d.name)}`}>
+        <strong>{d.name}</strong>
+      </a>
       {d.detail ? <div className="small muted">{d.detail}</div> : null}
     </div>
   );

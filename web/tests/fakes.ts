@@ -39,7 +39,9 @@ export class FakeWebSocket {
 
 export const asWebSocket = FakeWebSocket as unknown as typeof WebSocket;
 
-type Answer = { status?: number; body: unknown } | ((url: URL) => { status?: number; body: unknown });
+type Reply = { status?: number; body: unknown };
+// A route function also gets the request's body text (for POSTs).
+type Answer = Reply | ((url: URL, body: string) => Reply);
 
 // Routes are "METHOD /path"; the first match wins. Records every request.
 export function fakeFetch(routes: Record<string, Answer>) {
@@ -51,7 +53,7 @@ export function fakeFetch(routes: Record<string, Answer>) {
     calls.push(`${key}${url.search}`);
     const route = routes[key];
     if (!route) return new Response("not found", { status: 404 });
-    const { status = 200, body } = typeof route === "function" ? route(url) : route;
+    const { status = 200, body } = typeof route === "function" ? route(url, await req.text()) : route;
     const type = status >= 400 ? "application/problem+json" : "application/json";
     return new Response(JSON.stringify(body), { status, headers: { "Content-Type": type } });
   };

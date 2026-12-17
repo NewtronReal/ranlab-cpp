@@ -18,6 +18,7 @@ export interface PortRate {
 }
 
 export interface LabNodeData extends Record<string, unknown> {
+  lab: string;
   name: string;
   detail: string; // image or package
   health: Health;
@@ -84,6 +85,7 @@ export function toGraph(
       type: "labNode",
       position: { x: side === "left" ? 0 : 2 * COLUMN, y: Math.floor(i / 2) * ROW },
       data: {
+        lab: topo.lab,
         name: n.name,
         detail: n.package ?? n.image ?? "",
         health: nodeHealth(topo.status, n.container?.running),
