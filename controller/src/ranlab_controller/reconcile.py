@@ -64,11 +64,13 @@ class Netd(Protocol):
     def ensure_switch(self, lab: str, switch: str) -> dict[str, Any]: ...
     def ensure_port(self, **args: Any) -> dict[str, Any]: ...
     def teardown(self, lab: str) -> list[str]: ...
+    def capture_start(self, lab: str, node: str, iface: str) -> dict[str, Any]: ...
 
 
 # What netd needs: NET_ADMIN to change links, SYS_ADMIN for setns() into a node,
-# SYS_PTRACE to open /proc/<pid>/ns/net of a container's (root-owned) process.
-REQUIRED_CAPABILITIES = ("net_admin", "sys_admin", "sys_ptrace")
+# SYS_PTRACE to open /proc/<pid>/ns/net of a container's (root-owned) process,
+# NET_RAW for the packet sockets that capture every port.
+REQUIRED_CAPABILITIES = ("net_admin", "sys_admin", "sys_ptrace", "net_raw")
 
 
 def check_capabilities(hello: dict[str, Any]) -> None:
@@ -79,7 +81,7 @@ def check_capabilities(hello: dict[str, Any]) -> None:
         raise NetdUnavailable(
             f"ranlab-netd is running without {names}. Run it as root, or give the binary "
             "the capabilities once: sudo setcap "
-            "cap_net_admin,cap_sys_admin,cap_sys_ptrace+ep <path to ranlab-netd>"
+            "cap_net_admin,cap_sys_admin,cap_sys_ptrace,cap_net_raw+ep <path to ranlab-netd>"
         )
 
 
@@ -193,6 +195,9 @@ def up(
         r = netd.ensure_port(**port_args(lab, link, pids[link.node]))
         if r["changed"]:
             report.changed.append(f"port {link.id} ({r['name']})")
+        # Every port is captured (counters now, pcap rings later). Not a lab
+        # change: a restarted capture worker doesn't make `up` report "changed".
+        netd.capture_start(lab.name, link.node, link.iface)
     return report
 
 

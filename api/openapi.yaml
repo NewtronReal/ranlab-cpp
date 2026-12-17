@@ -536,6 +536,70 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: Service Unavailable
+  /api/v1/labs/{lab}/ports:
+    get:
+      tags:
+      - ports
+      summary: Lab Ports
+      description: 'Traffic counters of every port of the lab, captured on the host side, with
+
+        rates over the last second. Live updates arrive as `port.stats` events.'
+      operationId: lab_ports_api_v1_labs__lab__ports_get
+      parameters:
+      - name: lab
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$
+          description: lab name
+          title: Lab
+        description: lab name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PortStats'
+                title: Response Lab Ports Api V1 Labs  Lab  Ports Get
+        '404':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Not Found
+        '409':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Conflict
+        '422':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Unprocessable Content
+        '502':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Bad Gateway
+        '503':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Service Unavailable
   /api/v1/labs/{lab}/nodes/{node}/apis:
     get:
       tags:
@@ -992,6 +1056,19 @@ components:
       - id
       - pid
       title: ContainerInfo
+    Count:
+      properties:
+        packets:
+          type: integer
+          title: Packets
+        bytes:
+          type: integer
+          title: Bytes
+      type: object
+      required:
+      - packets
+      - bytes
+      title: Count
     DeployResult:
       properties:
         lab:
@@ -1320,6 +1397,79 @@ components:
       - imported
       - manifest
       title: PackageInfo
+    PortStats:
+      properties:
+        node:
+          type: string
+          title: Node
+        iface:
+          type: string
+          title: Iface
+        name:
+          type: string
+          title: Name
+          description: The host-side interface, e.g. rl3fa91c02
+        running:
+          type: boolean
+          title: Running
+        error:
+          type: string
+          title: Error
+          default: ''
+        packets:
+          type: integer
+          title: Packets
+        bytes:
+          type: integer
+          title: Bytes
+        drops:
+          type: integer
+          title: Drops
+          description: Frames lost because capture fell behind
+        from_node:
+          $ref: '#/components/schemas/Count'
+        to_node:
+          $ref: '#/components/schemas/Count'
+        vlans:
+          additionalProperties:
+            $ref: '#/components/schemas/Count'
+          type: object
+          title: Vlans
+          description: By VLAN id; "0" is untagged
+        ethertypes:
+          additionalProperties:
+            $ref: '#/components/schemas/Count'
+          type: object
+          title: Ethertypes
+          description: By EtherType, e.g. "0xaefe" (eCPRI)
+        pps:
+          type: number
+          title: Pps
+        bps:
+          type: number
+          title: Bps
+          description: Bits per second
+        drops_per_s:
+          type: number
+          title: Drops Per S
+      type: object
+      required:
+      - node
+      - iface
+      - name
+      - running
+      - packets
+      - bytes
+      - drops
+      - from_node
+      - to_node
+      - vlans
+      - ethertypes
+      - pps
+      - bps
+      - drops_per_s
+      title: PortStats
+      description: One captured port (proto/netd.md, capture_stats), with rates added.
     Problem:
       properties:
         type:

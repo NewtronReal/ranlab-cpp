@@ -43,6 +43,31 @@ class InvokeResult(BaseModel):
     result: Any = Field(description="whatever the node's function returned (JSON)")
 
 
+class Count(BaseModel):
+    packets: int
+    bytes: int
+
+
+class PortStats(BaseModel):
+    """One captured port (proto/netd.md, capture_stats), with rates added."""
+
+    node: str
+    iface: str
+    name: str = Field(description="The host-side interface, e.g. rl3fa91c02")
+    running: bool
+    error: str = ""
+    packets: int
+    bytes: int
+    drops: int = Field(description="Frames lost because capture fell behind")
+    from_node: Count
+    to_node: Count
+    vlans: dict[str, Count] = Field(description='By VLAN id; "0" is untagged')
+    ethertypes: dict[str, Count] = Field(description='By EtherType, e.g. "0xaefe" (eCPRI)')
+    pps: float
+    bps: float = Field(description="Bits per second")
+    drops_per_s: float
+
+
 class CatalogEntry(BaseModel):
     """One way to talk to a node (README, API discovery)."""
 

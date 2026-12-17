@@ -61,7 +61,8 @@ class FakeNetd:
         if self.fail_hello:
             raise reconcile_error()
         c = self.caps
-        return {"protocol": 1, "capabilities": {"net_admin": c, "sys_admin": c, "sys_ptrace": c}}
+        caps = {"net_admin": c, "sys_admin": c, "sys_ptrace": c, "net_raw": c}
+        return {"protocol": 1, "capabilities": caps}
 
     def ensure_switch(self, lab, switch):
         self._record("ensure_switch", lab=lab, switch=switch)
@@ -76,6 +77,10 @@ class FakeNetd:
         changed = key not in self.existing
         self.existing.add(key)
         return {"name": "rl-x", "changed": changed}
+
+    def capture_start(self, lab, node, iface):
+        self._record("capture_start", lab=lab, node=node, iface=iface)
+        return {"name": "rl-x", "changed": True}
 
     def teardown(self, lab):
         self._record("teardown", lab=lab)
@@ -133,12 +138,16 @@ def test_up_order_hello_containers_switches_ports(two_node):
     report = reconcile.up(two_node, rt, nd)
     assert rt.calls == ["network two-node-vlan", "node a", "node b", "node c"]
     ops = [r["op"] for r in nd.requests]
-    assert ops == ["hello", "ensure_switch", "ensure_port", "ensure_port", "ensure_port"]
+    # Each port is captured as soon as it exists.
+    assert ops == ["hello", "ensure_switch"] + ["ensure_port", "capture_start"] * 3
+    ports = [r["args"] for r in nd.requests if r["op"] == "ensure_port"]
+    captured = [r["args"] for r in nd.requests if r["op"] == "capture_start"]
+    assert [(p["node"], p["iface"]) for p in ports] == [(c["node"], c["iface"]) for c in captured]
     # Each port goes to its own node's PID.
     pids = {c.node: c.pid for c in report.containers}
-    for req in nd.requests[2:]:
-        assert req["args"]["pid"] == pids[req["args"]["node"]]
-    assert len(report.changed) == 4
+    for req in ports:
+        assert req["pid"] == pids[req["node"]]
+    assert len(report.changed) == 4  # capture is not a lab change
 
 
 def test_second_up_reports_no_changes(two_node):
@@ -156,9 +165,11 @@ def test_no_netd_means_no_containers(two_node):
 
 def test_unprivileged_netd_fails_before_docker_with_the_fix(two_node):
     rt = FakeRuntime()
-    with pytest.raises(Exception, match="CAP_NET_ADMIN, CAP_SYS_ADMIN, CAP_SYS_PTRACE") as e:
+    with pytest.raises(
+        Exception, match="CAP_NET_ADMIN, CAP_SYS_ADMIN, CAP_SYS_PTRACE, CAP_NET_RAW"
+    ) as e:
         reconcile.up(two_node, rt, FakeNetd(caps=False))
-    assert "setcap cap_net_admin,cap_sys_admin,cap_sys_ptrace+ep" in str(e.value)
+    assert "setcap cap_net_admin,cap_sys_admin,cap_sys_ptrace,cap_net_raw+ep" in str(e.value)
     assert rt.calls == []
 
 

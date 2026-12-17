@@ -12,6 +12,7 @@ from ..agenthub import AgentHub
 from ..netd import NetdClient, NetdError, NetdUnavailable
 from ..packages.images import PackageResolver
 from ..packages.store import PackageStore, default_package_dir
+from ..portstats import PortStatsPoller
 from ..runtime import DockerRuntime, RuntimeError_
 from ..runtime.init import find_init_binary
 from ..store import Database, EventLog, SqliteLabStore, default_db_path
@@ -60,8 +61,11 @@ def build_app(netd_socket: str | None = None, db_path: str | None = None) -> Fas
     )
     for name in service.recover():
         print(f"ranlab-api: lab {name!r} was interrupted by a restart; marked failed")
-    app = create_app(service, health=health, bus=bus, packages=packages, agents=hub)
+    ports = PortStatsPoller(netd, bus)
+    app = create_app(service, health=health, bus=bus, packages=packages, agents=hub, ports=ports)
     app.router.on_startup.append(lambda: _start_hub(hub, service))
+    app.router.on_startup.append(ports.start)
+    app.router.on_shutdown.append(ports.stop)
     app.router.on_shutdown.append(hub.stop)
     return app
 

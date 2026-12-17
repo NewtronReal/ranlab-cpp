@@ -190,3 +190,33 @@ def test_openapi_file_is_current():
         text=True,
     )
     assert r.returncode == 0, r.stderr
+
+
+def test_port_stats_endpoint_and_events():
+    from ranlab_controller.api.events import EventBus
+    from ranlab_controller.portstats import PortStatsPoller
+    from ranlab_controller.store import Database, EventLog
+
+    rt, nd = FakeRuntime(), FakeNetd()
+    bus = EventBus(EventLog(Database(":memory:")))
+    service = LabService(MemoryStore(), lambda: rt, nd.session, events=bus)
+    ticks = iter(range(100, 200))
+    ports = PortStatsPoller(nd.session, bus, clock=lambda: float(next(ticks)))
+    client = TestClient(create_app(service, bus=bus, ports=ports))
+    create(client)
+    assert client.get("/api/v1/labs/two-node-vlan/ports").json() == []
+    assert client.get("/api/v1/labs/nope/ports").status_code == 404
+    client.post("/api/v1/labs/two-node-vlan/deploy")  # captures every port
+
+    ports.poll_once()
+    nd.stats["ranlab:two-node-vlan/a/eth1"] = {
+        "packets": 50, "bytes": 6000, "vlans": {"0": {"packets": 50, "bytes": 6000}},
+    }  # fmt: skip
+    ports.poll_once()  # one (fake) second later
+    body = client.get("/api/v1/labs/two-node-vlan/ports").json()
+    assert [(p["node"], p["iface"]) for p in body] == [("a", "eth1"), ("b", "eth1"), ("c", "eth1")]
+    assert (body[0]["pps"], body[0]["bps"]) == (50.0, 48_000.0)
+    events = bus.log.after(0, topics=["port.stats"])
+    # 3 ports published once each, then only a's changed.
+    assert [e.node for e in events] == ["a", "b", "c", "a"]
+    assert events[-1].data["iface"] == "eth1" and events[-1].data["pps"] == 50.0

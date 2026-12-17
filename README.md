@@ -406,6 +406,7 @@ Only declared ports are probed. Never port-scan.
 | `PATCH /api/v1/labs/{lab}/links/{link}` | Change VLANs, link state, impairments |
 | `GET /api/v1/labs/{lab}/nodes/{node}/apis` | The node's API catalog |
 | `POST /api/v1/labs/{lab}/nodes/{node}/invoke` | Call an inspector or action |
+| `GET /api/v1/labs/{lab}/ports` | Per-port traffic counters and rates (live: `port.stats`) |
 | `GET /api/v1/ports/{port}/pcap` | Download a capture window |
 | `GET /api/v1/ws` | Event stream |
 | `GET /api/v1/labs/{lab}/streams` | Stream routes and their counters |

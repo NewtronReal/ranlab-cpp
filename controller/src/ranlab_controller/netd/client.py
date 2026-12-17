@@ -142,3 +142,12 @@ class NetdClient:
 
     def teardown(self, lab: str) -> list[str]:
         return self.call("teardown", lab=lab)["deleted"]
+
+    def capture_start(self, lab: str, node: str, iface: str) -> dict[str, Any]:
+        return self.call("capture_start", lab=lab, node=node, iface=iface)
+
+    def capture_stop(self, lab: str, node: str, iface: str) -> dict[str, Any]:
+        return self.call("capture_stop", lab=lab, node=node, iface=iface)
+
+    def capture_stats(self, lab: str | None = None) -> list[dict[str, Any]]:
+        return self.call("capture_stats", **({"lab": lab} if lab else {}))["ports"]

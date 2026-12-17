@@ -43,6 +43,8 @@ class FakeNetd:
 
     def __init__(self) -> None:
         self.links: dict[str, dict[str, Any]] = {}
+        self.captures: dict[str, dict[str, str]] = {}  # alias -> lab/node/iface
+        self.stats: dict[str, dict[str, Any]] = {}  # alias -> counters a test sets
         self.available = True
         self.fail_ports_with: str | None = None
         self.block: threading.Event | None = None
@@ -55,7 +57,7 @@ class FakeNetd:
         yield self
 
     def hello(self) -> dict[str, Any]:
-        caps = {"net_admin": True, "sys_admin": True, "sys_ptrace": True}
+        caps = {"net_admin": True, "sys_admin": True, "sys_ptrace": True, "net_raw": True}
         return {"protocol": 1, "version": "fake", "capabilities": caps}
 
     def ensure_switch(self, lab: str, switch: str) -> dict[str, Any]:
@@ -81,6 +83,23 @@ class FakeNetd:
         prefix = f"ranlab:{lab}/" if lab else "ranlab:"
         return [link for a, link in self.links.items() if a.startswith(prefix)]
 
+    def capture_start(self, lab: str, node: str, iface: str) -> dict[str, Any]:
+        alias = f"ranlab:{lab}/{node}/{iface}"
+        self.captures.setdefault(alias, {"lab": lab, "node": node, "iface": iface})
+        return {"name": self.links[alias]["name"], "changed": True}
+
+    def capture_stats(self, lab: str | None = None) -> list[dict[str, Any]]:
+        zero = {"packets": 0, "bytes": 0}
+        base = {**zero, "drops": 0, "error": "", "from_node": zero, "to_node": zero,
+                "vlans": {}, "ethertypes": {}, "running": True}  # fmt: skip
+        return [
+            {**base, **self.stats.get(a, {}), "name": self.links[a]["name"], **c}
+            for a, c in self.captures.items()
+            if lab is None or c["lab"] == lab
+        ]
+
     def teardown(self, lab: str) -> list[str]:
+        for a in [a for a in self.captures if a.startswith(f"ranlab:{lab}/")]:
+            del self.captures[a]
         gone = [a for a in self.links if a.startswith(f"ranlab:{lab}/")]
         return [self.links.pop(a)["name"] for a in gone]

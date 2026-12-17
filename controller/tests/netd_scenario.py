@@ -128,6 +128,44 @@ def main() -> None:
             check(ping("d", "10.0.100.1") and ping("d", "10.0.200.3"), "trunk d reaches both")
             check("mtu 9000" in rt.sh("d", "ip link show fh0").stdout, "trunk port MTU 9000")
 
+            # Phase 22 gate: every port is captured, and the counters move on ping.
+            def stats() -> dict[str, dict]:
+                return {f"{p['node']}:{p['iface']}": p for p in nd.capture_stats("scenario")}
+
+            before = stats()
+            check(
+                set(before) == {"a:eth1", "b:eth1", "c:eth1", "d:fh0"},
+                f"4 captures {sorted(before)}",
+            )
+            check(all(p["running"] for p in before.values()), "every capture is running")
+            for _ in range(3):
+                ping("d", "10.0.200.3")  # tagged 200 on d's trunk, untagged on c's port
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                after = stats()
+                # Each port has its own worker and ring, handing over a block within
+                # 100 ms: wait for *every* port the check looks at, not just one.
+                c_moved = after["c:eth1"]["packets"] >= before["c:eth1"]["packets"] + 6
+                d_vlan200 = after["d:fh0"]["vlans"].get("200", {}).get("packets", 0)
+                if c_moved and d_vlan200 >= 6:
+                    break
+                time.sleep(0.1)
+            c_, d_ = after["c:eth1"], after["d:fh0"]
+            check(c_["packets"] >= before["c:eth1"]["packets"] + 6, f"c's counters move {c_}")
+            check(
+                c_["to_node"]["packets"] >= 3 and c_["from_node"]["packets"] >= 3,
+                "requests reach c, replies leave c",
+            )
+            check(
+                d_["vlans"].get("200", {}).get("packets", 0) >= 6,
+                f"d's trunk counts VLAN 200 {d_['vlans']}",
+            )
+            check(
+                "200" not in c_["vlans"] and c_["ethertypes"]["0x0800"]["packets"] >= 6,
+                "c's access port sees the same frames untagged, as IPv4",
+            )
+            check("200" not in after["a:eth1"]["vlans"], "a's port never carries VLAN 200")
+
             # Drift: someone moves c onto VLAN 100 by hand; up must put it back.
             c_port = next(
                 link["name"]
@@ -166,6 +204,7 @@ def main() -> None:
             down = reconcile.down("scenario", rt, nd)
             check(down.containers_removed == 4, "down removed 4 nodes")
             check(nd.list("scenario") == [], f"nothing left ({down.links_deleted})")
+            check(nd.capture_stats("scenario") == [], "down stopped the captures")
     finally:
         rt.remove_lab("scenario")
         netd.terminate()

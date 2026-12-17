@@ -45,6 +45,7 @@ from .models import (
     LabDetail,
     LabSummary,
     PackageInfo,
+    PortStats,
     Problem,
     Topology,
 )
@@ -92,6 +93,7 @@ def create_app(
     bus: EventBus | None = None,
     packages: Any = None,  # packages.store.PackageStore
     agents: Any = None,  # agenthub.AgentHub
+    ports: Any = None,  # portstats.PortStatsPoller
 ) -> FastAPI:
     app = FastAPI(
         title="ranlab-api",
@@ -295,6 +297,18 @@ def create_app(
             if n.name == node:
                 return n
         raise NotFound(f"lab {lab!r} has no node {node!r}")
+
+    @app.get(
+        "/api/v1/labs/{lab}/ports",
+        response_model=list[PortStats],
+        responses=ERRORS,
+        tags=["ports"],
+    )
+    async def lab_ports(lab: str = LabName) -> list[dict[str, Any]]:
+        """Traffic counters of every port of the lab, captured on the host side, with
+        rates over the last second. Live updates arrive as `port.stats` events."""
+        service.get(lab)  # NotFound for an unknown lab
+        return ports.latest(lab) if ports is not None else []
 
     @app.get(
         "/api/v1/labs/{lab}/nodes/{node}/apis",
