@@ -300,3 +300,47 @@ def test_decode_endpoint(env, monkeypatch):
     assert client.get(base, params={"last": 201}).status_code == 422
     monkeypatch.setenv("RANLAB_TSHARK", "/nonexistent/tshark")
     assert client.get(base).status_code == 503
+
+
+def test_decodes_are_limited_to_a_few_at_once(env, monkeypatch):
+    """Each decode is a tshark process: past DECODE_SLOTS running, answer 429 at
+    once (with Retry-After) instead of queueing; a finished decode frees its slot."""
+    import threading
+    import time
+
+    from pcapgen import eth, packet, section
+    from ranlab_controller.api import app as app_module
+
+    client, _, nd = env
+    create(client)
+    client.post("/api/v1/labs/two-node-vlan/deploy")
+    nd.pcap["ranlab:two-node-vlan/a/eth1"] = [section("rlaaa") + packet(eth(0x0806, b"\0" * 28), 0)]
+    base = "/api/v1/labs/two-node-vlan/nodes/a/ports/eth1/decode"
+
+    release, inside = threading.Event(), threading.Semaphore(0)
+
+    def slow_decode(*args):
+        inside.release()
+        release.wait(10)
+        return {"total": 1, "frames": []}
+
+    monkeypatch.setattr(app_module, "_decode", slow_decode)
+    codes: list[int] = []
+    busy = [
+        threading.Thread(target=lambda: codes.append(client.get(base).status_code))
+        for _ in range(app_module.DECODE_SLOTS)
+    ]
+    for t in busy:
+        t.start()
+    for _ in busy:
+        assert inside.acquire(timeout=5)  # every slot is taken, inside "tshark"
+    started = time.monotonic()
+    third = client.get(base)
+    assert time.monotonic() - started < 1.0  # refused at once, not after waiting in line
+    assert third.status_code == 429 and third.headers["retry-after"] == "1"
+    assert "already running" in third.json()["detail"]
+    release.set()
+    for t in busy:
+        t.join(5)
+    assert codes == [200] * app_module.DECODE_SLOTS
+    assert client.get(base).status_code == 200  # the slots were given back

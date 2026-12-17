@@ -14,6 +14,7 @@ from typing import Any
 
 class ApiError(Exception):
     status: int = 500
+    headers: dict[str, str] | None = None
 
     def __init__(self, detail: str, **extra: Any) -> None:
         super().__init__(detail)
@@ -64,6 +65,11 @@ class Upstream(ApiError):
 
 class TooManyRequests(ApiError):
     status = 429
+
+    def __init__(self, detail: str, retry_after: int | None = None, **extra: Any) -> None:
+        super().__init__(detail, **extra)
+        if retry_after is not None:
+            self.headers = {"Retry-After": str(retry_after)}
 
 
 class GatewayTimeout(ApiError):

@@ -238,6 +238,10 @@ export interface paths {
          * Port Decode
          * @description Deep decode with tshark: one frame (`index`), or the newest `last` frames,
          *     field by field, optionally narrowed by a display filter (e.g. `ecpri || ptp`).
+         *
+         *     Each decode runs a tshark process, so at most DECODE_SLOTS run at once;
+         *     beyond that the answer is 429 with Retry-After, at once (no queue to pile
+         *     up behind a busy UI).
          */
         get: operations["port_decode_api_v1_labs__lab__nodes__node__ports__iface__decode_get"];
         put?: never;
@@ -1005,7 +1009,7 @@ export interface components {
             /** Nodes */
             nodes: string[];
             /** Topics */
-            topics: ("node.status" | "node.stage" | "node.metric" | "node.log" | "port.stats" | "api.catalog")[];
+            topics: ("node.status" | "node.stage" | "node.metric" | "node.log" | "node.event" | "port.stats" | "api.catalog")[];
         };
         /** StreamTo */
         StreamTo: {

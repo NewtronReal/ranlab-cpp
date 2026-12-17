@@ -9,6 +9,7 @@ the event loop.
 from __future__ import annotations
 
 import os
+import threading
 from collections import deque
 from collections.abc import Iterator
 from typing import Annotated, Any
@@ -122,6 +123,7 @@ def _packet_list(pieces: list[tuple[int, int]], limit: int) -> dict[str, Any]:
 
 
 MAX_DECODE = 200  # frames per tshark run
+DECODE_SLOTS = 2  # tshark processes at once, per API
 
 
 def _ring_packets(pieces: list[tuple[int, int]]) -> list[Any]:
@@ -190,6 +192,7 @@ def create_app(
     agents: Any = None,  # agenthub.AgentHub
     ports: Any = None,  # portstats.PortStatsPoller
 ) -> FastAPI:
+    decode_slots = threading.BoundedSemaphore(DECODE_SLOTS)
     app = FastAPI(
         title="ranlab-api",
         version=__version__,
@@ -202,7 +205,7 @@ def create_app(
 
     @app.exception_handler(ApiError)
     async def _api_error(_: Request, e: ApiError) -> JSONResponse:
-        return JSONResponse(e.body(), status_code=e.status, media_type=PROBLEM)
+        return JSONResponse(e.body(), status_code=e.status, media_type=PROBLEM, headers=e.headers)
 
     @app.exception_handler(RequestValidationError)
     async def _validation(_: Request, e: RequestValidationError) -> JSONResponse:
@@ -456,9 +459,18 @@ def create_app(
         ] = None,
     ) -> dict[str, Any]:
         """Deep decode with tshark: one frame (`index`), or the newest `last` frames,
-        field by field, optionally narrowed by a display filter (e.g. `ecpri || ptp`)."""
-        pieces = await run_in_threadpool(service.port_capture, lab, node, iface)
-        return await run_in_threadpool(_decode, pieces, index, last, filter)
+        field by field, optionally narrowed by a display filter (e.g. `ecpri || ptp`).
+
+        Each decode runs a tshark process, so at most DECODE_SLOTS run at once;
+        beyond that the answer is 429 with Retry-After, at once (no queue to pile
+        up behind a busy UI)."""
+        if not decode_slots.acquire(blocking=False):
+            raise TooManyRequests(f"{DECODE_SLOTS} decodes are already running", retry_after=1)
+        try:
+            pieces = await run_in_threadpool(service.port_capture, lab, node, iface)
+            return await run_in_threadpool(_decode, pieces, index, last, filter)
+        finally:
+            decode_slots.release()
 
     @app.get(
         "/api/v1/labs/{lab}/nodes/{node}/apis",
