@@ -63,6 +63,13 @@ jobs:
       # which doesn't build netd).
       - name: Fabric scenario (real netd, user namespace)
         run: make venv fabric-test
+      # The C++ SDK, then one conformance suite run against both SDKs and the real
+      # agent hub. ThreadSanitizer only with clang (its runtime ships with it).
+      - name: C++ SDK and SDK conformance
+        run: make sdk-cpp-test
+      - name: C++ SDK under ThreadSanitizer
+        if: matrix.compiler == 'clang'
+        run: make sdk-cpp-tsan
 
   # The README's Phase 1 gate with real containers. GitHub's runners give the job
   # passwordless sudo, which the test uses for ranlab-netd only.

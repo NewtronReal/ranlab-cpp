@@ -10,15 +10,16 @@ PY   := $(VENV)/bin/python
 BIN  := $(VENV)/bin
 
 PRESET  ?= dev
-CXX_SRC := $(shell find netd -name '*.cpp' -o -name '*.hpp' 2>/dev/null)
+CXX_SRC := $(shell find netd sdk/cpp -name '*.cpp' -o -name '*.hpp' -o -name '*.h' 2>/dev/null)
 PY_SRC  := controller scripts init/tests sdk/python examples
 
 INIT_CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror
 
 .PHONY: all venv lint fmt test schema-check netd netd-test fabric-test init init-static init-test \
+	sdk-cpp sdk-cpp-test sdk-cpp-tsan \
 	e2e openapi serve preflight fabric-demo clean help
 
-all: lint schema-check netd-test test init-test ## Everything CI runs (netd first: test uses it)
+all: lint schema-check netd-test test sdk-cpp-test init-test ## Everything CI runs (netd first: test uses it)
 
 $(PY):
 	python3 -m venv $(VENV)
@@ -40,6 +41,31 @@ fmt: ## Auto-format Python and C++, apply safe lint fixes
 test: ## Run Python unit tests (controller and the Python SDK)
 	$(BIN)/pytest -q controller
 	$(BIN)/pytest -q sdk/python
+
+# The C++ SDK reuses netd's downloaded nlohmann/json and GoogleTest when present
+# (same pinned versions), so it doesn't download them again.
+SDK_CPP := build/sdk-cpp
+NETD_DEPS := build/netd-dev/_deps
+SDK_DEPS = $(if $(wildcard $(NETD_DEPS)/nlohmann_json-src),\
+	-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=$(CURDIR)/$(NETD_DEPS)/nlohmann_json-src \
+	-DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=$(CURDIR)/$(NETD_DEPS)/googletest-src)
+
+sdk-cpp: ## Build the C++ SDK (ASan + UBSan), its tests, driver and examples
+	cmake -S sdk/cpp -B $(SDK_CPP) -G Ninja -DCMAKE_BUILD_TYPE=Debug -DRANLAB_SDK_SANITIZE=ON $(SDK_DEPS)
+	cmake --build $(SDK_CPP)
+
+sdk-cpp-test: sdk-cpp ## C++ SDK unit tests, then the shared conformance suite (both SDKs)
+	cd $(SDK_CPP) && ctest --output-on-failure
+	$(BIN)/pytest -q -p no:cacheprovider sdk/conformance
+
+sdk-cpp-tsan: ## The C++ SDK tests and conformance under ThreadSanitizer (clang)
+	CXX=clang++ cmake -S sdk/cpp -B build/sdk-cpp-tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+		-DRANLAB_SDK_TSAN=ON $(SDK_DEPS)
+	cmake --build build/sdk-cpp-tsan
+	cd build/sdk-cpp-tsan && TSAN_OPTIONS=halt_on_error=1 ctest --output-on-failure
+	RANLAB_SDK_CPP_DIR=$(CURDIR)/build/sdk-cpp-tsan \
+		RANLAB_SDK_CPP_DRIVER=$(CURDIR)/build/sdk-cpp-tsan/conformance_driver \
+		TSAN_OPTIONS="halt_on_error=1 exitcode=66" $(BIN)/pytest -q -p no:cacheprovider sdk/conformance
 
 netd: ## Configure and build ranlab-netd (PRESET=dev or release)
 	cd netd && cmake --preset $(PRESET) && cmake --build --preset $(PRESET)
