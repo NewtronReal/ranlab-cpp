@@ -39,6 +39,13 @@ def test_fh_smoke_stream_from_keyword() -> None:
     lab = load(REPO / "examples" / "labs" / "fh-smoke.json")
     assert lab.streams[0].from_.nodes == ["ru1"]  # "from" in JSON, from_ in Python
     assert lab.impairments[0].jitter_us == 5  # "jitterUs" in JSON
+    gm = lab.streams[1]  # the demo's clock: the grandmaster's own events to the O-DU
+    assert (gm.name, gm.from_.nodes, gm.from_.topics, gm.to.node) == (
+        "gm-announce-to-du",
+        ["gm"],
+        ["node.event"],
+        "du1",
+    )
 
 
 @pytest.mark.parametrize("path", VALID, ids=lambda p: p.name)

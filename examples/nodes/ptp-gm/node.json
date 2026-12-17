@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "0.1",
+  "name": "ptp-gm",
+  "version": "1.0.0",
+  "kind": "ptp",
+  "description": "Simulated PTP grandmaster: announces its clock to the lab once a second",
+  "build": { "dockerfile": "Dockerfile", "context": "context/" },
+  "runtime": { "command": ["/usr/bin/gm-sim"] },
+  "interfaces": [{ "name": "ptp0", "role": "ptp", "mode": "access", "vlan": 300 }],
+  "sdk": { "language": "python", "required": true },
+  "stages": ["boot", "gm-ready"],
+  "health": { "type": "stage", "stage": "gm-ready", "timeoutSec": 60 },
+  "ui": { "icon": "clock" }
+}

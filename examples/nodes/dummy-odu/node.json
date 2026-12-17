@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "0.1",
+  "name": "dummy-odu",
+  "version": "0.3.0",
+  "kind": "odu",
+  "description": "Simulated O-DU: locks to the grandmaster's announces, then brings the carrier up",
+  "build": { "dockerfile": "Dockerfile", "context": "context/" },
+  "runtime": { "command": ["/usr/bin/odu-sim"] },
+  "interfaces": [
+    { "name": "fh0", "role": "fronthaul", "mode": "trunk", "vlans": [100, 101, 300], "mtu": 9000 },
+    { "name": "mp0", "role": "m-plane", "mode": "access", "vlan": 200 }
+  ],
+  "sdk": { "language": "python", "required": true },
+  "stages": ["boot", "ptp-locked", "carrier-setup", "cplane-active"],
+  "health": { "type": "stage", "stage": "cplane-active", "timeoutSec": 120 },
+  "ui": { "icon": "cpu" },
+  "consumes": ["node.event", "node.log", "node.stage"]
+}

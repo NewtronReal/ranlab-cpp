@@ -1,7 +1,7 @@
 {
   "schemaVersion": "0.1",
   "name": "fh-smoke",
-  "description": "PTP grandmaster, O-DU and O-RU on a shared fronthaul trunk, with M-Plane on its own VLAN.",
+  "description": "The demo lab: PTP grandmaster, O-DU and O-RU on a shared fronthaul trunk, with M-Plane on its own VLAN. The O-DU locks to the grandmaster's announces.",
   "switches": [{ "name": "sw0", "driver": "linux-bridge" }],
   "nodes": [
     { "name": "gm", "package": "ptp-gm@1.0.0" },
@@ -24,6 +24,12 @@
       "from": { "nodes": ["ru1"], "topics": ["node.log", "node.stage"] },
       "filter": { "minLevel": "warn" },
       "to": { "node": "du1" }
+    },
+    {
+      "name": "gm-announce-to-du",
+      "from": { "nodes": ["gm"], "topics": ["node.event"] },
+      "to": { "node": "du1" },
+      "maxRatePerSec": 20
     }
   ]
 }
