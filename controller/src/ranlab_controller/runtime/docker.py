@@ -21,6 +21,7 @@ network namespace, which it finds through the PID returned here.
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import json
 import os
@@ -28,9 +29,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import docker
 import docker.errors
 from docker.models.containers import Container
+
+import docker
 
 from ..lab.models import Lab, Node
 from .init import CONTAINER_PATH as INIT_CONTAINER_PATH
@@ -94,6 +96,7 @@ class ContainerSpec:
 
 
 AGENT_CONTAINER_DIR = "/run/ranlab"
+SELINUX_ENFORCE = Path("/sys/fs/selinux/enforce")
 
 
 def selinux_blocks_agent_socket() -> bool:
@@ -109,9 +112,24 @@ def selinux_blocks_agent_socket() -> bool:
     if os.environ.get("RANLAB_AGENT_SELINUX", "") == "keep":
         return False
     try:
-        return Path("/sys/fs/selinux/enforce").read_text().strip() == "1"
+        if SELINUX_ENFORCE.read_text().strip() == "1":
+            return True
     except OSError:
+        pass
+    return _daemon_labels_containers()
+
+
+@functools.cache
+def _daemon_labels_containers() -> bool:
+    """Whether the Docker daemon puts SELinux labels on containers (``docker info``
+    lists ``name=selinux``). The fallback for when selinuxfs can't be read: Docker
+    hides /sys/fs/selinux inside containers, so ranlab-api in its own container
+    would otherwise think SELinux is off and leave its nodes unable to connect."""
+    try:
+        info = docker.from_env().info()
+    except docker.errors.DockerException:
         return False
+    return "name=selinux" in (info.get("SecurityOptions") or [])
 
 
 def container_spec(

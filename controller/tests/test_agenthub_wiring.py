@@ -88,7 +88,36 @@ def test_selinux_detection(monkeypatch):
     monkeypatch.delenv("RANLAB_AGENT_SELINUX")
     enforce = Path("/sys/fs/selinux/enforce")
     expected = enforce.exists() and enforce.read_text().strip() == "1"
-    assert rdocker.selinux_blocks_agent_socket() is expected
+    assert rdocker.selinux_blocks_agent_socket() is (
+        expected or rdocker._daemon_labels_containers()
+    )
+
+
+def test_selinux_detection_inside_a_container_asks_the_daemon(monkeypatch, tmp_path: Path):
+    """Docker hides /sys/fs/selinux in containers: ranlab-api's own image must
+    still learn that its nodes get SELinux labels, from the daemon."""
+    monkeypatch.delenv("RANLAB_AGENT_SELINUX", raising=False)
+    monkeypatch.setattr(rdocker, "SELINUX_ENFORCE", tmp_path / "missing")
+    for options, blocks in (
+        (["name=seccomp,profile=builtin", "name=selinux"], True),
+        (["name=seccomp,profile=builtin", "name=apparmor"], False),
+        (None, False),
+    ):
+
+        class Client:
+            def info(self, options=options):
+                return {"SecurityOptions": options}
+
+        rdocker._daemon_labels_containers.cache_clear()
+        monkeypatch.setattr(rdocker.docker, "from_env", Client)
+        assert rdocker.selinux_blocks_agent_socket() is blocks, options
+    # Enforcing selinuxfs answers without asking; "keep" overrides everything.
+    (tmp_path / "enforce").write_text("1\n")
+    monkeypatch.setattr(rdocker, "SELINUX_ENFORCE", tmp_path / "enforce")
+    assert rdocker.selinux_blocks_agent_socket() is True
+    monkeypatch.setenv("RANLAB_AGENT_SELINUX", "keep")
+    assert rdocker.selinux_blocks_agent_socket() is False
+    rdocker._daemon_labels_containers.cache_clear()
 
 
 def test_digest_is_unchanged_for_specs_without_security_options():
