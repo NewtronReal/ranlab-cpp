@@ -15,5 +15,6 @@ assumes the ones before it.
 | 6 | [The fabric by hand](06-fabric-by-hand.md) |
 | 7 | [rtnetlink in C++](07-netd-netlink.md) |
 | 8 | [Plugging a cable into a node](08-netd-veth.md) |
+| 9 | [VLANs and the SwitchDriver](09-netd-vlans.md) |
 
 Architecture decisions are in [../adr](../adr). The order of work is in [../PLAN.md](../PLAN.md).

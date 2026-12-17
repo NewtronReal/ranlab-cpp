@@ -12,7 +12,7 @@
 #   node  port  mode    VLANs     address(es)
 #   a     eth1  access  100       10.0.100.1
 #   b     eth1  access  100       10.0.100.2
-#   c     eth1  access  200       10.0.200.3
+#   c     eth1  access  200       10.0.200.3, and 10.0.100.3 (a's subnet, on purpose)
 #   d     eth1  trunk   100, 200  10.0.100.4 on eth1.100, 10.0.200.4 on eth1.200
 #
 # Expected: a<->b ok, a->c blocked (different VLAN), d reaches a on 100 and c on 200.
@@ -72,6 +72,9 @@ step "6. Addresses"
 run ip -n a addr add 10.0.100.1/24 dev eth1
 run ip -n b addr add 10.0.100.2/24 dev eth1
 run ip -n c addr add 10.0.200.3/24 dev eth1
+# Also put c in a's subnet. Otherwise "a cannot reach c" would prove nothing: with
+# different subnets and no route, the ping fails even if VLANs are broken.
+run ip -n c addr add 10.0.100.3/24 dev eth1
 run ip -n d addr add 10.0.100.4/24 dev eth1.100
 run ip -n d addr add 10.0.200.4/24 dev eth1.200
 
@@ -91,11 +94,16 @@ expect() { # expect ok|blocked FROM TO_IP
 	fi
 }
 expect ok a 10.0.100.2      # same VLAN (100), both access
-expect blocked a 10.0.200.3 # different VLAN: the bridge never forwards between 100 and 200
+expect blocked a 10.0.100.3 # same subnet, different VLAN: only the VLAN can block this
 expect ok d 10.0.100.1      # trunk, tagged 100 -> access port on 100 (tag removed on the way out)
 expect ok d 10.0.200.3      # trunk, tagged 200 -> access port on 200
-# a -> c would also need a route between subnets; even on one subnet the bridge
-# would drop it. Routing between VLANs is the job of a router node, never the host.
+
+# Control: move c to VLAN 100. If a can now reach c, the block above was the VLAN.
+run bridge vlan del dev rl-c vid 200
+run bridge vlan add dev rl-c vid 100 pvid untagged
+expect ok a 10.0.100.3      # control: same VLAN now
+run bridge vlan del dev rl-c vid 100
+run bridge vlan add dev rl-c vid 200 pvid untagged
 
 step "9. Watch the tags: capture on the host end of the trunk port while d pings a"
 # -Z root: tcpdump normally drops to the unprivileged "tcpdump" user after opening

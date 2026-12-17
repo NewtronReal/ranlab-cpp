@@ -16,20 +16,12 @@
 #include "netfab/link.hpp"
 #include "netfab/names.hpp"
 #include "netlink/socket.hpp"
+#include "testutil.hpp"
 
 namespace ranlab::netfab {
 namespace {
 
-std::string sh(const std::string& cmd) {
-    std::array<char, 4096> buf{};
-    std::string out;
-    const std::unique_ptr<FILE, int (*)(FILE*)> p(::popen((cmd + " 2>&1").c_str(), "r"), ::pclose);
-    if (!p) return out;
-    while (std::fgets(buf.data(), static_cast<int>(buf.size()), p.get()) != nullptr) {
-        out += buf.data();
-    }
-    return out;
-}
+using testutil::sh;
 
 class LinkTest : public ::testing::Test {
   protected:

@@ -15,6 +15,9 @@ a capture that shows tags appear on the trunk and disappear on access ports. Run
   `ip netns add` work without touching the real `/run/netns`.
 
 ## Problems hit
+- (Fixed in Phase 9) The first version checked "a cannot reach c" with a and c on
+  different subnets, which fails even without VLANs. c now also has an address in a's
+  subnet, and a control step moves c onto VLAN 100 and expects success.
 - tcpdump printed nothing because its errors were sent to `/dev/null`. Unhidden, the
   error was: it drops privileges to uid 72 (`tcpdump`), which does not exist in the user
   namespace. `-Z root` keeps it as the namespace's root, which has no host power.

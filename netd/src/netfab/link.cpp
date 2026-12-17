@@ -49,6 +49,9 @@ Status create_bridge(netlink::Socket& nl, const std::string& name) {
     m.put_string(IFLA_INFO_KIND, "bridge");
     const auto data = m.begin_nested(IFLA_INFO_DATA);
     m.put_u8(IFLA_BR_VLAN_FILTERING, 1);
+    // New ports join no VLAN by default (instead of VLAN 1 untagged), so a port
+    // carries nothing until netd says which VLANs it belongs to.
+    m.put_u16(IFLA_BR_VLAN_DEFAULT_PVID, 0);
     m.end_nested(data);
     m.end_nested(linkinfo);
     return nl.request(m, what);
