@@ -25,12 +25,12 @@ venv: $(PY) ## Create the virtualenv and install the controller in editable mode
 lint: ## Check style: ruff for Python, clang-format for C++
 	$(BIN)/ruff check controller scripts
 	$(BIN)/ruff format --check controller scripts
-	clang-format --dry-run --Werror $(CXX_SRC)
+	$(BIN)/clang-format --dry-run --Werror $(CXX_SRC)
 
 fmt: ## Auto-format Python and C++, apply safe lint fixes
 	$(BIN)/ruff format controller scripts
 	$(BIN)/ruff check --fix controller scripts
-	clang-format -i $(CXX_SRC)
+	$(BIN)/clang-format -i $(CXX_SRC)
 
 test: ## Run Python unit tests
 	$(BIN)/pytest -q controller

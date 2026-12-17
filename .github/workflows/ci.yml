@@ -1,0 +1,61 @@
+# CI: runs on every push and pull request. A PR can merge only when all jobs pass.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Cancel an older run of the same branch when a new commit arrives.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: python (lint, schemas, tests)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: controller/pyproject.toml
+      - name: Install
+        run: make venv
+      - name: Lint (ruff, clang-format)
+        run: make lint
+      - name: Schema check
+        run: make schema-check
+      - name: Unit tests
+        run: make test
+
+  cpp:
+    name: c++ (${{ matrix.compiler }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false # show both compilers' results even if one fails
+      matrix:
+        compiler: [gcc, clang]
+    env:
+      CXX: ${{ matrix.compiler == 'gcc' && 'g++' || 'clang++' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
+      - name: Build and test (Debug + ASan + UBSan)
+        run: make netd-test
+
+  dco:
+    name: dco (Signed-off-by)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: scripts/check-dco.sh "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
