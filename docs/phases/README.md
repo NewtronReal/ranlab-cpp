@@ -28,5 +28,6 @@ assumes the ones before it.
 | 19 | [The agent protocol and the agent hub](19-agent-hub.md) |
 | 20 | [The Python SDK](20-python-sdk.md) |
 | 21 | [Inspectors, actions and invoke](21-inspectors.md) |
+| 21b | [Stream routes (node-to-node events)](21b-stream-routes.md) |
 
 Architecture decisions are in [../adr](../adr). The order of work is in [../PLAN.md](../PLAN.md).
