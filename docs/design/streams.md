@@ -1,6 +1,7 @@
 # Design: stream routes (node-to-node logs and events)
 
-Status: proposal, implemented in P21b. Contract fields are added to the schemas in P3.
+Status: implemented in P21b (`agenthub/routes.py`, SDK `on_event`, `GET /api/v1/streams`).
+Acks are kept in memory: after an API restart, routes start from new events.
 
 ## How nodes report today (README design)
 

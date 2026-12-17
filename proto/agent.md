@@ -74,15 +74,26 @@ Hub → node:
 
 | type | fields | meaning |
 | --- | --- | --- |
-| `hello_reply` | `protocol`, `lab`, `node`, `logLevel`, `routes` | session accepted |
+| `hello_reply` | `protocol`, `lab`, `node`, `logLevel`, `routes` (the stream routes *to* this node: `name`, `from`, `topics`, `minLevel`, `maxRatePerSec`) | session accepted |
 | `invoke` | `id`, `kind` (`inspector`/`action`), `name`, `args` | call a registration |
-| `deliver` | `event` (the event envelope: `seq`, `ts`, `topic`, `lab`, `node`, `data`) | a routed event |
+| `deliver` | `route`, `event` (the event envelope: `seq`, `ts`, `topic`, `lab`, `node`, `data`) | a routed event |
 | `heartbeat` | — | liveness |
 | `error` | `code`, `message` | see above |
 
 Optional fields may be omitted. Unknown fields are ignored by both sides (so a
 newer SDK can add fields without breaking an older hub); unknown `type`s get a
 `BAD_MESSAGE` error and the session continues.
+
+## Stream routes (deliver / ack)
+
+`lab.json` `streams[]` routes events from some nodes to another node. The hub
+sends each matching event as `deliver`, in `seq` order per route, at most
+`maxRatePerSec` per route. The node answers with `ack` carrying the highest
+`seq` it has *handled* (acks may be coalesced: one ack covers everything before
+it). When the node reconnects, delivery resumes after its last ack, so an event
+can arrive twice around a reconnect (at-least-once): dedupe by `seq`. Each route
+buffers at most 1000 events while the node is slow or away; older ones are
+dropped and reported as a `stream.drops` event.
 
 ## Events the hub publishes
 
@@ -99,6 +110,8 @@ Every accepted message becomes an event on the controller's bus (and so on
 | `event` | `node.event` | `{"name", "data"}` |
 | `register` | `node.registry` | `{"inspectors", "actions"}` |
 | `heartbeat` with drops > 0 | `node.agent` | `{"state": "drops", "drops"}` |
+| `invoke` finished | `node.invoke` | `{"kind", "name", "outcome", "ms"}` |
+| route overflow | `stream.drops` (node = the consumer) | `{"route", "drops"}` |
 
 ## Versioning
 

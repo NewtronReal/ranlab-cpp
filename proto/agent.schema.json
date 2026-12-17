@@ -121,6 +121,7 @@
     "deliver": {
       "properties": {
         "type": { "const": "deliver" },
+        "route": { "type": "string" },
         "event": {
           "type": "object",
           "required": ["seq", "ts", "topic", "lab", "node", "data"]
