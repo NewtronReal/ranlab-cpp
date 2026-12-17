@@ -51,12 +51,9 @@ def test_malformed_input_raises_cleanly(damage):
 
 
 def test_packet_for_an_undeclared_interface():
-    from pcapgen import block
-
     shb = section()[: struct.unpack_from("<I", section(), 4)[0]]  # the SHB alone
     with pytest.raises(PcapngError, match="undeclared"):
         list(read_packets(shb + packet(eth(0x0800, b""), 1)))
-    assert block  # imported for symmetry with the test above
 
 
 def test_ecpri_iq_data_on_a_tagged_frame():

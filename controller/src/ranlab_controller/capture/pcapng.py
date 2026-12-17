@@ -127,3 +127,38 @@ def read_packets(buf: bytes) -> Iterator[Packet]:
             ts_ns = ticks * 1_000_000_000 // iface.ts_units_per_s
             yield Packet(ts_ns, iface.name, direction, data, origlen)
         # other block types: skipped
+
+
+# -- writing (a small file for tshark: one section, one interface) -------------------
+
+
+def _block(btype: int, body: bytes) -> bytes:
+    body += b"\0" * (-len(body) % 4)
+    total = 12 + len(body)
+    return struct.pack("<II", btype, total) + body + struct.pack("<I", total)
+
+
+def _option(code: int, value: bytes) -> bytes:
+    return struct.pack("<HH", code, len(value)) + value + b"\0" * (-len(value) % 4)
+
+
+_END = struct.pack("<HH", OPT_END, 0)
+_DIRECTION_BITS = {"in": 1, "out": 2}
+
+
+def write_packets(packets: list[Packet], interface: str = "") -> bytes:
+    """One little-endian section with nanosecond timestamps holding ``packets``."""
+    out = _block(SHB, struct.pack("<IHHq", MAGIC, 1, 0, -1) + _END)
+    opts = _option(IF_NAME, interface.encode()) if interface else b""
+    out += _block(
+        IDB, struct.pack("<HHI", 1, 0, 262144) + opts + _option(IF_TSRESOL, b"\x09") + _END
+    )
+    for p in packets:
+        flags = _DIRECTION_BITS.get(p.direction, 0)
+        body = struct.pack(
+            "<5I", 0, p.ts_ns >> 32, p.ts_ns & 0xFFFFFFFF, len(p.data), max(p.length, len(p.data))
+        )
+        body += p.data + b"\0" * (-len(p.data) % 4)
+        body += _option(EPB_FLAGS, struct.pack("<I", flags)) + _END
+        out += _block(EPB, body)
+    return out
