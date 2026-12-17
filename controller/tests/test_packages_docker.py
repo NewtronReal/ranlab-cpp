@@ -59,6 +59,10 @@ def test_dummy_oru_deploys_from_its_zip_and_reports_stages(
     data, _, _ = build_package(EXAMPLE)
     record, _ = store.import_bytes(data)
     resolver = PackageResolver(store, client)
+    # Start cold: another run (e.g. the UI's live gate) may have left this exact
+    # image in the cache, and then nothing would be built.
+    with contextlib.suppress(docker.errors.NotFound):
+        client.images.remove(image_tag(record), force=True)
 
     rp = resolver.resolve("dummy-oru@1.2.0")
     assert resolver.builds == 1
