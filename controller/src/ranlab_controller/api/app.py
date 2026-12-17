@@ -33,12 +33,14 @@ from .errors import (
     NotFound,
     PayloadTooLarge,
     TooManyRequests,
+    Unavailable,
     UnsupportedMediaType,
     Upstream,
 )
 from .events import EventBus
 from .models import (
     CatalogEntry,
+    DecodeResult,
     DeployResult,
     DestroyResult,
     EventPage,
@@ -117,6 +119,43 @@ def _packet_list(pieces: list[tuple[int, int]], limit: int) -> dict[str, Any]:
             for i, p in newest
         ],
     }
+
+
+MAX_DECODE = 200  # frames per tshark run
+
+
+def _ring_packets(pieces: list[tuple[int, int]]) -> list[Any]:
+    from ..capture import PcapngError, read_packets
+
+    data = b"".join(_read_pieces(pieces))
+    try:
+        return list(read_packets(data))
+    except PcapngError as e:
+        raise Upstream(f"capture ring is unreadable: {e}") from e
+
+
+def _decode(
+    pieces: list[tuple[int, int]], index: int | None, last: int, display_filter: str | None
+) -> dict[str, Any]:
+    from ..capture.tshark import FilterError, TsharkError, TsharkMissing, decode
+
+    packets = _ring_packets(pieces)
+    if index is not None:
+        if index >= len(packets):
+            raise NotFound(f"the capture ring has {len(packets)} frames; no index {index}")
+        window = [(index, packets[index])]
+    else:
+        start = max(0, len(packets) - last)
+        window = list(enumerate(packets))[start:]
+    try:
+        frames = decode(window, display_filter or None)
+    except FilterError as e:
+        raise Invalid(f"invalid display filter: {e}", problems=[]) from e
+    except TsharkMissing as e:
+        raise Unavailable(str(e)) from e
+    except TsharkError as e:
+        raise Upstream(str(e)) from e
+    return {"total": len(packets), "frames": frames}
 
 
 def _summary(s: StoredLab) -> dict[str, Any]:
@@ -399,6 +438,27 @@ def create_app(
         """The newest frames of a port, one summary line each."""
         pieces = await run_in_threadpool(service.port_capture, lab, node, iface)
         return await run_in_threadpool(_packet_list, pieces, limit)
+
+    @app.get(
+        "/api/v1/labs/{lab}/nodes/{node}/ports/{iface}/decode",
+        response_model=DecodeResult,
+        responses=ERRORS,
+        tags=["ports"],
+    )
+    async def port_decode(
+        lab: str = LabName,
+        node: str = NodeName,
+        iface: str = IfaceName,
+        index: Annotated[int | None, Query(ge=0, description="One frame, by ring index")] = None,
+        last: Annotated[int, Query(ge=1, le=MAX_DECODE)] = 20,
+        filter: Annotated[
+            str | None, Query(max_length=256, description="A Wireshark display filter")
+        ] = None,
+    ) -> dict[str, Any]:
+        """Deep decode with tshark: one frame (`index`), or the newest `last` frames,
+        field by field, optionally narrowed by a display filter (e.g. `ecpri || ptp`)."""
+        pieces = await run_in_threadpool(service.port_capture, lab, node, iface)
+        return await run_in_threadpool(_decode, pieces, index, last, filter)
 
     @app.get(
         "/api/v1/labs/{lab}/nodes/{node}/apis",

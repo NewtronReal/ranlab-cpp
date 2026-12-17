@@ -94,6 +94,21 @@ class PacketList(BaseModel):
     packets: list[PacketSummary] = Field(description="The newest `limit` frames, oldest first")
 
 
+class DecodedFrame(BaseModel):
+    """One frame as tshark decodes it (`tshark -T ek`)."""
+
+    index: int = Field(description="Position in the port's capture ring (as in /packets)")
+    timestamp: str | None = None
+    layers: dict[str, Any] = Field(
+        description="By protocol, then field: e.g. layers.ecpri.ecpri_ecpri_type"
+    )
+
+
+class DecodeResult(BaseModel):
+    total: int = Field(description="Frames in the capture ring")
+    frames: list[DecodedFrame]
+
+
 class CatalogEntry(BaseModel):
     """One way to talk to a node (README, API discovery)."""
 

@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 from ranlab_controller import reconcile
-from ranlab_controller.capture import read_packets, summarize
+from ranlab_controller.capture import read_packets, summarize, tshark
 from ranlab_controller.lab import parse
 from ranlab_controller.netd import NetdClient, NetdError
 from ranlab_controller.runtime import NodeContainer
@@ -215,6 +215,40 @@ def main() -> None:
                 )
             else:
                 print("SKIP  tshark not installed")
+
+            # Phase 23b gate: fronthaul frames sent by d on VLAN 100 come out of netd's
+            # ring and tshark decodes them field by field (with the tag put back).
+            sender = Path(__file__).with_name("send_fronthaul.py")
+            sent = rt.sh("d", f"{sys.executable} -I {sender} fh0.100")
+            check(sent.returncode == 0, f"d sends eCPRI and PTP frames {sent.stderr[-300:]}")
+            if shutil.which("tshark"):
+                deadline = time.monotonic() + 3
+                found: list[dict] = []
+                while time.monotonic() < deadline:
+                    pieces = nd.capture_window("scenario", "d", "fh0")
+                    try:
+                        ring = b"".join(os.pread(fd, size, 0) for fd, size in pieces)
+                    finally:
+                        for fd, _ in pieces:
+                            os.close(fd)
+                    window = list(enumerate(read_packets(ring)))[-50:]
+                    found = tshark.decode(window, "ecpri || ptp")
+                    if len(found) >= 6:
+                        break
+                    time.sleep(0.1)
+                ecpri = [f["layers"] for f in found if "ecpri" in f["layers"]]
+                ptp = [f["layers"] for f in found if "ptp" in f["layers"]]
+                check(
+                    len(ecpri) == 3
+                    and all(e["ecpri"]["ecpri_ecpri_revision"] == "1" for e in ecpri)
+                    and all(e["vlan"]["vlan_vlan_id"] == "100" for e in ecpri),
+                    f"tshark decodes 3 eCPRI frames on VLAN 100 ({len(ecpri)})",
+                )
+                check(
+                    [p["ptp"]["ptp_ptp_v2_sequenceid"] for p in ptp] == ["100", "101", "102"]
+                    and all(p["ptp"]["ptp_ptp_v2_messagetype"] == "11" for p in ptp),
+                    f"tshark decodes the PTP Announces in order ({len(ptp)})",
+                )
 
             # Drift: someone moves c onto VLAN 100 by hand; up must put it back.
             c_port = next(

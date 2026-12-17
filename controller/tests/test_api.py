@@ -267,3 +267,36 @@ def test_pcap_download_and_packet_list(env):
     assert client.get(base + "/packets", params={"limit": 0}).status_code == 422
     nd.pcap["ranlab:two-node-vlan/a/eth1"] = [b"not a pcapng file at all"]
     assert client.get(base + "/packets").status_code == 502
+
+
+def test_decode_endpoint(env, monkeypatch):
+    import shutil
+
+    from pcapgen import eth, packet, section
+
+    if shutil.which("tshark") is None:
+        pytest.skip("tshark not installed")
+    client, _, nd = env
+    create(client)
+    client.post("/api/v1/labs/two-node-vlan/deploy")
+    ptp = bytearray(64)
+    ptp[0], ptp[1], ptp[2:4], ptp[4] = 0x0B, 0x02, (64).to_bytes(2, "big"), 24
+    frames = [eth(0x0806, b"\0" * 28), eth(0x88F7, bytes(ptp)), eth(0x0806, b"\0" * 28)]
+    seg = section("rlaaa") + b"".join(packet(f, i) for i, f in enumerate(frames))
+    nd.pcap["ranlab:two-node-vlan/a/eth1"] = [seg]
+    base = "/api/v1/labs/two-node-vlan/nodes/a/ports/eth1/decode"
+
+    body = client.get(base).json()
+    assert body["total"] == 3 and [f["index"] for f in body["frames"]] == [0, 1, 2]
+    one = client.get(base, params={"index": 1}).json()["frames"]
+    assert one[0]["layers"]["ptp"]["ptp_ptp_v2_messagetype"] == "11"
+    only_ptp = client.get(base, params={"filter": "ptp"}).json()["frames"]
+    assert [f["index"] for f in only_ptp] == [1]
+    assert [f["index"] for f in client.get(base, params={"last": 1}).json()["frames"]] == [2]
+
+    bad = client.get(base, params={"filter": "ptp.nope == 1"})
+    assert bad.status_code == 422 and "invalid display filter" in bad.json()["detail"]
+    assert client.get(base, params={"index": 3}).status_code == 404
+    assert client.get(base, params={"last": 201}).status_code == 422
+    monkeypatch.setenv("RANLAB_TSHARK", "/nonexistent/tshark")
+    assert client.get(base).status_code == 503

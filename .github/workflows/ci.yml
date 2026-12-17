@@ -27,6 +27,12 @@ jobs:
           cache-dependency-path: controller/pyproject.toml
       - name: Install
         run: make venv
+      # tshark for the deep-decode tests (they skip without it). Noninteractive:
+      # the package asks whether non-root users may capture; the default (no) is fine.
+      - name: Install tshark
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tshark
       - name: Lint (ruff, clang-format)
         run: make lint
       - name: Schema check
@@ -52,7 +58,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ninja-build tshark
       # Ubuntu 24.04 blocks unprivileged user namespaces with AppArmor. Our network
       # tests run in user namespaces (no root), so allow them on this throwaway VM.
       - name: Allow unprivileged user namespaces
