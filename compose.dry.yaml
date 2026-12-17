@@ -1,0 +1,29 @@
+# Root-free stand-in for netd: scripts/fake-netd.py --dry-fabric, which accepts
+# every fabric request and reports synthetic traffic. For trying the UI and for
+# the compose gate (scripts/compose-gate.sh); nodes get no lab interfaces.
+#
+#   docker compose -f compose.yaml -f compose.dry.yaml up -d --build
+services:
+  netd:
+    # The API image already has Python and the controller (the fake uses its
+    # pcapng writer). Built, not pulled: a local tag may not exist on GHCR.
+    build: !override
+      context: .
+      dockerfile: docker/api.Dockerfile
+    pid: !reset null
+    cap_drop: !reset []
+    cap_add: !reset []
+    security_opt: !reset []
+    image: ${RANLAB_REGISTRY:-ghcr.io/newtronreal}/ranlab-api:${RANLAB_VERSION:-latest}
+    entrypoint: ["python", "/opt/ranlab/fake-netd.py", "--dry-fabric",
+                 "--socket", "/run/ranlab/netd.sock"]
+    network_mode: none
+    healthcheck:  # not the API image's own (an HTTP check on the API)
+      test: ["CMD", "test", "-S", "/run/ranlab/netd.sock"]
+      interval: 2s
+      start_period: 5s
+
+  api:
+    environment:
+      # No interfaces appear in a dry fabric, so ranlab-init would wait forever.
+      RANLAB_INIT_BINARY: "off"

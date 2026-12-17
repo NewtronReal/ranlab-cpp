@@ -129,6 +129,15 @@ jobs:
       - name: End-to-end test
         run: make e2e
 
+  images:
+    name: images (netd on musl, compose gate)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # netd's unit tests built in its image (musl), then the whole compose stack
+      # with the dry fabric: UI served, a lab deployed, captured and decoded.
+      - run: make images-test compose-gate
+
   fabric:
     name: fabric by hand (VLAN lab, no root)
     runs-on: ubuntu-24.04

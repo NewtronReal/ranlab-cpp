@@ -17,9 +17,9 @@ INIT_CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werr
 
 .PHONY: all venv lint fmt test schema-check netd netd-test fabric-test init init-static init-test \
 	sdk-cpp sdk-cpp-test sdk-cpp-tsan web web-test web-gate \
-	e2e openapi serve preflight fabric-demo clean help
+	e2e openapi serve preflight fabric-demo clean help images images-test compose-gate
 
-all: lint schema-check netd-test test sdk-cpp-test init-test web-test ## Everything CI runs (netd first: test uses it)
+all: lint schema-check netd-test test sdk-cpp-test init-test web-test images-test compose-gate ## Everything CI runs (netd first: test uses it)
 
 $(PY):
 	python3 -m venv $(VENV)
@@ -115,6 +115,16 @@ openapi: ## Regenerate api/openapi.yaml and the UI's typed client (CI checks bot
 	$(PY) scripts/export-openapi.py
 	@if [ -d web/node_modules ]; then cd web && npm run -s gen:api; \
 	else echo "web/node_modules missing: run make web/node_modules, then make openapi"; fi
+
+images: ## Build the ranlab-api and ranlab-netd images (tag :dev)
+	docker build -f docker/netd.Dockerfile -t ranlab-netd:dev .
+	docker build -f docker/api.Dockerfile -t ranlab-api:dev .
+
+images-test: ## netd image: unit tests on musl, uid, file capabilities, refuses to run without cap_add
+	scripts/images-test.sh
+
+compose-gate: ## docker compose up (dry fabric): UI served, a lab deploys, captures, decodes
+	scripts/compose-gate.sh
 
 serve: ## Run ranlab-api on 127.0.0.1:8080
 	$(BIN)/ranlab serve

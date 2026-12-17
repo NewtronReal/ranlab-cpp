@@ -1,0 +1,65 @@
+# ranlab: the API (with the web UI) and the fabric daemon.
+#
+#   docker compose up -d          then open http://127.0.0.1:8080
+#
+# Images come from GHCR (a release) or are built here (`docker compose build`).
+# Settings, from the environment or a .env file beside this one:
+#   RANLAB_VERSION    image tag                       (default: latest)
+#   RANLAB_REGISTRY   where the images live           (default: ghcr.io/newtronreal)
+#   RANLAB_PORT       UI/API port on 127.0.0.1         (default: 8080)
+#   RANLAB_STATE_DIR  database, packages, agent sockets, ranlab-init
+#                     (default: /var/lib/ranlab). Must be an absolute host path:
+#                     it is mounted at the same path inside the API container.
+#
+# Security: the API has no authentication and holds the Docker socket (root on
+# this host). It listens on 127.0.0.1 only; put an authenticating proxy in front
+# before exposing it anywhere else.
+name: ranlab
+
+services:
+  netd:
+    image: ${RANLAB_REGISTRY:-ghcr.io/newtronreal}/ranlab-netd:${RANLAB_VERSION:-latest}
+    build:
+      context: .
+      dockerfile: docker/netd.Dockerfile
+      args:
+        RANLAB_VERSION: ${RANLAB_VERSION:-dev}
+    # Creates rlbr-*/rl* interfaces in the host's network namespace and moves
+    # veth ends into node containers (found by PID in the host's PID namespace).
+    network_mode: host
+    pid: host
+    # It runs as uid 10001; the binary's file capabilities grant these four, and
+    # only these four, which is why the bounding set must contain them.
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, SYS_ADMIN, SYS_PTRACE, NET_RAW]
+    security_opt:
+      - label=disable         # SELinux: lets it enter other containers' namespaces
+      - apparmor=unconfined   # AppArmor: docker-default blocks setns into them
+    volumes:
+      - netd-socket:/run/ranlab
+    restart: unless-stopped
+
+  api:
+    image: ${RANLAB_REGISTRY:-ghcr.io/newtronreal}/ranlab-api:${RANLAB_VERSION:-latest}
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    depends_on: [netd]
+    ports:
+      - "127.0.0.1:${RANLAB_PORT:-8080}:8080"
+    environment:
+      RANLAB_STATE_DIR: ${RANLAB_STATE_DIR:-/var/lib/ranlab}
+      RANLAB_NETD_SOCKET: /run/ranlab/netd.sock
+      # Node containers reach their agent socket in the state directory; on an
+      # SELinux host they must run unlabeled to connect (see runtime/docker.py).
+      RANLAB_AGENT_SELINUX: ${RANLAB_AGENT_SELINUX:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - netd-socket:/run/ranlab
+      - ${RANLAB_STATE_DIR:-/var/lib/ranlab}:${RANLAB_STATE_DIR:-/var/lib/ranlab}
+    security_opt:
+      - label=disable         # SELinux: the Docker socket and the state directory
+    restart: unless-stopped
+
+volumes:
+  netd-socket:
