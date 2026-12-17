@@ -77,3 +77,5 @@ def _start_hub(hub: AgentHub, service: LabService) -> None:
             for node in stored.lab.nodes:
                 level = node.logging.level if node.logging else "info"
                 hub.open_node(stored.lab.name, node.name, level)
+            # Acks are kept in memory only: after a restart, routes start from now.
+            hub.set_routes(stored.lab.name, stored.lab.streams)

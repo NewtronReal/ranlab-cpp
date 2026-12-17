@@ -408,6 +408,8 @@ Only declared ports are probed. Never port-scan.
 | `POST /api/v1/labs/{lab}/nodes/{node}/invoke` | Call an inspector or action |
 | `GET /api/v1/ports/{port}/pcap` | Download a capture window |
 | `GET /api/v1/ws` | Event stream |
+| `GET /api/v1/labs/{lab}/streams` | Stream routes and their counters |
+| `GET /api/v1/streams?lab=&route=` | One stream route as Server-Sent Events |
 
 The API is described by an OpenAPI 3 spec in `api/openapi.yaml`. It is the source of truth for the generated TypeScript client.
 

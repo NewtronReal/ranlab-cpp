@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import FastAPI, Path, Query, Request, Response, WebSocket
+from fastapi import FastAPI, Header, Path, Query, Request, Response, WebSocket
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
@@ -49,7 +49,7 @@ from .models import (
     Topology,
 )
 from .service import LabService, StoredLab
-from .stream import stream_events
+from .stream import sse_route, stream_events
 
 MAX_BODY = 1 << 20
 LAB_NAME = r"^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$"
@@ -401,6 +401,53 @@ def create_app(
         except ah.InvokeFailed as e:
             raise Upstream(f"{body.kind} {body.name!r} failed in {node}: {e}") from e
         return {"lab": lab, "node": node, "kind": body.kind, "name": body.name, "result": result}
+
+    @app.get("/api/v1/labs/{lab}/streams", responses=ERRORS, tags=["streams"])
+    async def list_streams(lab: str = LabName) -> list[dict[str, Any]]:
+        """The lab's stream routes with live counters (queued, delivered, acked)
+        while the lab is deployed, else as declared."""
+        stored = service.get(lab)
+        live = agents.routes(lab) if agents is not None else []
+        if live:
+            return live
+        from ..agenthub.routes import Route
+
+        return [
+            {**Route.from_stream(lab, s).describe(), "to": s.to.node} for s in stored.lab.streams
+        ]
+
+    @app.get(
+        "/api/v1/streams",
+        responses={
+            **ERRORS,
+            200: {"content": {"text/event-stream": {}}, "description": "Server-Sent Events"},
+        },
+        response_class=Response,
+        tags=["streams"],
+    )
+    async def sse_stream(
+        request: Request,
+        lab: Annotated[str, Query(pattern=LAB_NAME)],
+        route: Annotated[str, Query(description="a stream name from the lab's streams[]")],
+        last_event_id: Annotated[int | None, Header(ge=0)] = None,
+    ) -> Response:
+        """A stream route's events as Server-Sent Events, for tools outside the lab
+        (``curl -N``, log shippers, a browser's EventSource). Resumable with the
+        ``Last-Event-ID`` header."""
+        from fastapi.responses import StreamingResponse
+
+        from ..agenthub.routes import Route
+
+        if bus is None:
+            raise NotFound("this server has no event bus")
+        stream = next((s for s in service.get(lab).lab.streams if s.name == route), None)
+        if stream is None:
+            raise NotFound(f"lab {lab!r} has no stream {route!r}")
+        return StreamingResponse(
+            sse_route(request, bus, Route.from_stream(lab, stream), last_event_id),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @app.get("/api/v1/events", response_model=EventPage, tags=["events"])
     async def list_events(

@@ -27,6 +27,7 @@ from typing import Any, Protocol
 
 from .frames import FrameError, encode, read_frame
 from .messages import PROTOCOL, problem
+from .routes import Router
 
 log = logging.getLogger("ranlab.agenthub")
 
@@ -122,6 +123,7 @@ class AgentHub:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
         self._next_id = 0
+        self.router = Router(self)
 
     # --- lifecycle (any thread) ------------------------------------------------
 
@@ -170,6 +172,23 @@ class AgentHub:
 
     def close_lab(self, lab: str) -> None:
         self._call(self._close_lab(lab))
+
+    def set_routes(self, lab: str, streams: list[Any]) -> None:
+        """Installs the lab's stream routes (``lab.json`` ``streams[]``), replacing
+        any it had."""
+        self._call(self.router.set_routes(lab, list(streams)))
+
+    def routes(self, lab: str) -> list[dict[str, Any]]:
+        return [
+            {
+                **r.describe(),
+                "to": r.to_node,
+                "queued": len(r.queue),
+                "delivered": r.delivered,
+                "acked": r.acked,
+            }
+            for r in self.router.routes.get(lab, [])
+        ]
 
     def invoke(
         self,
@@ -230,7 +249,12 @@ class AgentHub:
         n.tasks.add(task)
         task.add_done_callback(n.tasks.discard)
 
+    def _conn(self, lab: str, node: str) -> _Conn | None:
+        n = self._nodes.get((lab, node))
+        return n.conn if n else None
+
     async def _close_lab(self, lab: str) -> None:
+        await self.router.close_lab(lab)
         for key in [k for k in self._nodes if k[0] == lab]:
             await self._close_node(self._nodes.pop(key), "lab closed")
         shutil.rmtree(self.directory / lab, ignore_errors=True)
@@ -367,6 +391,7 @@ class AgentHub:
                 connected=datetime.now(UTC).isoformat(timespec="seconds"),
             )
             conn = n.conn = _Conn(session, writer)
+            routes = self.router.for_consumer(n.lab, n.node)
             await self._send(
                 writer,
                 {
@@ -375,7 +400,7 @@ class AgentHub:
                     "lab": n.lab,
                     "node": n.node,
                     "logLevel": n.log_level,
-                    "routes": [],
+                    "routes": [r.describe() for r in routes],
                 },
             )
             self._publish(
@@ -397,6 +422,8 @@ class AgentHub:
                 session.pid,
             )
             heartbeat = asyncio.get_running_loop().create_task(self._heartbeats(writer))
+            for r in routes:  # resume deliveries from the last ack
+                self.router.consumer_connected(r)
 
             while (msg := await read_frame(reader)) is not None:
                 if conn.ended:
@@ -471,7 +498,7 @@ class AgentHub:
                     fut.set_result(msg)
                 # else: late (timed out) or unknown id: nothing is waiting, drop it
             case "ack":
-                pass  # Phase 21b
+                self.router.ack(n.lab, n.node, msg["seq"])
 
     async def _heartbeats(self, writer: asyncio.StreamWriter) -> None:
         with contextlib.suppress(ConnectionError, RuntimeError):

@@ -23,6 +23,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
+from collections.abc import AsyncIterator
+from typing import Any
 
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
@@ -91,3 +94,53 @@ async def _until_disconnect(ws: WebSocket) -> None:
         msg = await ws.receive()
         if msg["type"] == "websocket.disconnect":
             return
+
+
+async def sse_route(
+    request: Any, bus: EventBus, route: Any, last_event_id: int | None
+) -> AsyncIterator[bytes]:
+    """Server-Sent Events for one stream route (``GET /api/v1/streams``).
+
+    The SSE format is plain text: ``id:``, ``event:`` and ``data:`` lines, a blank
+    line ending each event. Browsers (``EventSource``) and ``curl -N`` read it
+    directly, and on reconnect a client sends ``Last-Event-ID`` to resume. Here
+    that is the event ``seq``, so a resume replays from the log, like the
+    WebSocket's ``after``. When this client falls behind the bus, the response
+    simply ends; the client reconnects with Last-Event-ID and loses nothing.
+    """
+    sub = bus.subscribe(EventFilter(lab=route.lab, topics=frozenset(route.topics)))
+    try:
+        yield b"retry: 1000\n\n"  # reconnect after 1 s
+        last = last_event_id if last_event_id is not None else bus.log.last_seq()
+        after = last
+        while True:  # replay what the client missed
+            page = await run_in_threadpool(
+                bus.log.after, after, lab=route.lab, topics=sorted(route.topics), limit=1000
+            )
+            for e in page:
+                if route.matches(e):
+                    yield _sse(e)
+                last = e.seq
+            if len(page) < 1000:
+                break
+            after = page[-1].seq
+        while True:
+            try:
+                e = await asyncio.wait_for(sub.queue.get(), 15)
+            except TimeoutError:
+                if await request.is_disconnected():
+                    return
+                yield b": keep-alive\n\n"  # proxies close silent connections
+                continue
+            if e is None:
+                return  # too slow; the client resumes with Last-Event-ID
+            if e.seq > last and route.matches(e):
+                last = e.seq
+                yield _sse(e)
+    finally:
+        bus.unsubscribe(sub)
+
+
+def _sse(e: Any) -> bytes:
+    data = json.dumps(e.to_dict(), separators=(",", ":"))
+    return f"id: {e.seq}\nevent: {e.topic}\ndata: {data}\n\n".encode()

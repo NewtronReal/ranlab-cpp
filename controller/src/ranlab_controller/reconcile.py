@@ -31,7 +31,25 @@ class Packages(Protocol):
 
 class Agents(Protocol):  # agenthub.AgentHub
     def open_node(self, lab: str, node: str, log_level: str = "info") -> Path: ...
+    def set_routes(self, lab: str, streams: list[Any]) -> None: ...
     def close_lab(self, lab: str) -> None: ...
+
+
+def check_routes(lab: Lab, resolved: dict[str, Any]) -> None:
+    """A route may only carry topics its consumer declares in ``consumes``.
+    Image nodes have no manifest; putting them in a route is their consent."""
+    for s in lab.streams:
+        rp = resolved.get(s.to.node)
+        if rp is None:
+            continue
+        accepted = rp.consumes or frozenset()
+        refused = sorted(set(s.from_.topics) - accepted)
+        if refused:
+            raise LabError(
+                f"stream {s.name}: {s.to.node} ({rp.ref}) doesn't consume "
+                f"{', '.join(refused)} (its node.json consumes: "
+                f"{', '.join(sorted(accepted)) or 'nothing'})"
+            )
 
 
 class Runtime(Protocol):
@@ -135,7 +153,11 @@ def up(
     report = UpReport()
     check_capabilities(netd.hello())
     resolved = resolve_packages(lab, packages)
+    check_routes(lab, resolved)
     runtime.ensure_network(lab.name)
+    if agents is not None:
+        # Before the containers start: a consumer gets its routes in hello_reply.
+        agents.set_routes(lab.name, lab.streams)
     pids: dict[str, int] = {}
     for node in lab.nodes:
         image_cmd: tuple[str, ...] = ()

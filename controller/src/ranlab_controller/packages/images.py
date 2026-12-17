@@ -33,6 +33,7 @@ class ResolvedPackage:
     capabilities: tuple[str, ...]
     interfaces: frozenset[str]
     log_level: str | None = None  # node.json logging.level, the node's default
+    consumes: frozenset[str] | None = None  # node.json consumes (None: not declared)
 
 
 def host_platform() -> str:
@@ -72,6 +73,7 @@ class PackageResolver:
             capabilities=m.capabilities,
             interfaces=frozenset(i["name"] for i in m.interfaces),
             log_level=(m.raw.get("logging") or {}).get("level"),
+            consumes=frozenset(m.raw["consumes"]) if "consumes" in m.raw else None,
         )
 
     def ensure_image(self, record: PackageRecord) -> str:

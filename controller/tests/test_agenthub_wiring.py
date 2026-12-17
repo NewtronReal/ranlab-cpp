@@ -40,6 +40,9 @@ class FakeAgents:
         self.opened.append((lab, node, log_level))
         return self.tmp / lab / node
 
+    def set_routes(self, lab: str, streams: list) -> None:
+        self.routes = (lab, list(streams))
+
     def close_lab(self, lab: str) -> None:
         self.closed.append(lab)
 
