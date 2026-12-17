@@ -1,6 +1,6 @@
 # ADR 0001: Go for the controller, CLI and ranlab-init
 
-- **Status:** accepted
+- **Status:** superseded by [ADR 0002](0002-cpp-python-split.md)
 - **Date:** 2026-12-16
 
 ## Context

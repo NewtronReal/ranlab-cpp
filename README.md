@@ -538,7 +538,7 @@ A good first real workload for Phases 2–4 is the official O-RAN SC simulated O
 ### Open decisions
 
 - [ ] Project name and package extension
-- [x] Go or Python for the controller: **Go** ([ADR 0001](docs/adr/0001-go-controller.md))
+- [x] Controller language: **C++ privileged core (`ranlab-netd`) + Python API (`ranlab-api`)** ([ADR 0002](docs/adr/0002-cpp-python-split.md), superseding [ADR 0001](docs/adr/0001-go-controller.md))
 - [ ] `lab.json` only, or YAML accepted as well
 - [ ] Linux bridge only in v1, or OVS from the start
 - [ ] Whether M-Plane defaults to its own VLAN on the switch or to the management network
