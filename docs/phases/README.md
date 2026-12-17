@@ -22,5 +22,6 @@ assumes the ones before it.
 | 13 | [The end-to-end test](13-e2e.md) |
 | 14 | [ranlab-api (FastAPI)](14-api.md) |
 | 15 | [SQLite store and the event bus](15-store-events.md) |
+| 16 | [The WebSocket event stream](16-websocket.md) |
 
 Architecture decisions are in [../adr](../adr). The order of work is in [../PLAN.md](../PLAN.md).
