@@ -1,0 +1,16 @@
+# Phase guides
+
+One page per phase: what was built, the concepts behind it, the problems hit while
+building it, and how to debug that part when it breaks. Read them in order; each
+assumes the ones before it.
+
+| Phase | Guide |
+|---|---|
+| 1 | [Repo skeleton](01-repo-skeleton.md) |
+| 2 | [Host preflight](02-preflight.md) |
+| 3 | [Schemas](03-schemas.md) |
+| 4 | [Lab loader (Python)](04-lab-loader.md) |
+| 4b | [netd C++ skeleton](04b-netd-skeleton.md) |
+| 5 | [Continuous integration](05-ci.md) |
+
+Architecture decisions are in [../adr](../adr). The order of work is in [../PLAN.md](../PLAN.md).
