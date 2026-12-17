@@ -386,7 +386,11 @@ class Node:
         deadline = time.monotonic() + timeout
         with self._cond:
             while (
-                self._queue or self._urgent or self._inflight or self._ack_wanted > self._ack_sent
+                self._queue
+                or self._urgent
+                or self._inflight
+                or self._drops
+                or self._ack_wanted > self._ack_sent
             ):
                 left = deadline - time.monotonic()
                 if left <= 0:
@@ -530,7 +534,9 @@ class Node:
                 batch = urgent + list(self._queue)
                 self._queue.clear()
                 self._inflight = len(batch)
-                drops, beat = 0, time.monotonic() >= next_beat
+                # Drops are reported in the next batch, not only on the 10 s beat:
+                # a node that flushes and exits must not take its losses with it.
+                drops, beat = 0, time.monotonic() >= next_beat or self._drops > 0
                 if beat:
                     drops, self._drops = self._drops, 0
             if beat:
@@ -590,4 +596,7 @@ def connect(path: str | None = None, *, queue_size: int = 1000, heartbeat: float
     ``/run/ranlab/agent.sock``). If it doesn't exist, the handle is a no-op.
     """
     p = path or os.environ.get("RANLAB_AGENT_SOCKET") or DEFAULT_SOCKET
+    hb = os.environ.get("RANLAB_SDK_HEARTBEAT_MS")  # a testing knob, shared with the C++ SDK
+    if hb:
+        heartbeat = max(0.01, int(hb) / 1000)
     return Node(p if os.path.exists(p) else None, queue_size=queue_size, heartbeat=heartbeat)
