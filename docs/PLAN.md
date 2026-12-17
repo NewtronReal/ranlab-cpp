@@ -39,13 +39,13 @@ Added on request: tshark deep decode (P23b), node-to-node stream routes (P21b, s
 | 3 ✅ | `schema/*.schema.json`, example labs, fixtures, `scripts/validate-schemas.py` | JSON Schema, contracts-first design | 27 files validate as expected |
 | 4 ✅ | Python lab loader + `ranlab validate` (`controller/`) | Pydantic models, jsonschema registries, semantic checks, pytest parametrize | 39 tests green; same verdicts as the Go prototype |
 | 4b ✅ | C++ skeleton: `netd/` with CMake, `ranlab-netd --version`, GoogleTest, `clang-format` | CMake targets, out-of-source builds, warnings as errors, `ctest` | `make all` builds and tests C++ too |
-| 5 | CI: GitHub Actions running ruff, pytest, schema check, CMake build + ctest (GCC and Clang) | CI pipelines, matrices, caching, branch protection | Green check on a PR |
+| 5 ✅ | CI: GitHub Actions running ruff, pytest, schema check, CMake build + ctest (GCC and Clang) | CI pipelines, matrices, caching, branch protection | Green check on a PR |
 
 ### Track B · Fabric (README Phase 1)
 
 | # | Phase | Concepts | Gate |
 |---|---|---|---|
-| 6 | **Learning phase:** build the lab by hand with `ip netns`, `ip link`, `bridge vlan`, watch tags with `tcpdump -e`. Write it up in `docs/fabric-by-hand.md` | veth pairs, bridges, 802.1Q access vs trunk, PVID, untagged | Two netns ping on VLAN 100, not 200, all by hand |
+| 6 ✅ | **Learning phase:** build the lab by hand with `ip netns`, `ip link`, `bridge vlan`, watch tags with `tcpdump -e`. Write it up in `docs/fabric-by-hand.md` | veth pairs, bridges, 802.1Q access vs trunk, PVID, untagged | Two netns ping on VLAN 100, not 200, all by hand |
 | 7 | netd: rtnetlink with `libmnl`; hashed names (`rl3fa91c02`, `rlbr-<hash>`); bridge create/delete | Netlink messages and attributes, IFNAMSIZ, RAII for sockets, idempotency | GoogleTest unit tests; integration test in a user namespace |
 | 8 | netd: veth pair → move into a netns → rename → MTU → up | `setns(2)` per thread, `/proc/<pid>/ns/net`, file descriptors | Integration test creates and verifies `fh0` inside a netns |
 | 9 | netd: VLAN access/trunk membership; `SwitchDriver` abstract class | Bridge VLAN netlink API (`AF_BRIDGE`, `IFLA_BRIDGE_VLAN_INFO`), virtual interfaces in C++ | Integration test reproduces the P6 ping result |

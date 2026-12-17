@@ -11,7 +11,7 @@ BIN  := $(VENV)/bin
 PRESET  ?= dev
 CXX_SRC := $(shell find netd -name '*.cpp' -o -name '*.hpp' 2>/dev/null)
 
-.PHONY: all venv lint fmt test schema-check netd netd-test preflight clean help
+.PHONY: all venv lint fmt test schema-check netd netd-test preflight fabric-demo clean help
 
 all: lint schema-check test netd-test ## Everything CI runs
 
@@ -46,6 +46,9 @@ schema-check: ## Validate schemas, examples and schema test fixtures
 
 preflight: ## Check this host can run ranlab
 	./scripts/preflight.sh
+
+fabric-demo: ## Build a VLAN lab by hand in a throwaway namespace (no root)
+	./scripts/fabric-by-hand.sh
 
 clean: ## Remove build and test output
 	rm -rf build/ dist/ .pytest_cache .ruff_cache
