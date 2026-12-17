@@ -192,7 +192,8 @@ static int wait_for_ifaces(const struct config *c, const sigset_t *signals) {
             }
         }
         if (missing < 0) {
-            if (verbose || announced) say("interfaces ready after %ld ms", elapsed_ms(&start));
+            /* Always logged: `docker logs` then shows when the node's ports arrived. */
+            say("interfaces ready after %ld ms", elapsed_ms(&start));
             close(sock);
             return 0;
         }

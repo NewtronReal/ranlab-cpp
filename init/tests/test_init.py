@@ -67,6 +67,14 @@ def test_waits_for_interface_then_runs():
     assert r.stdout.strip() == "started"
     assert time.monotonic() - t0 >= 0.4  # it really waited
     assert "waiting for interface fh0" in r.stderr
+    assert "interfaces ready after" in r.stderr
+
+
+def test_ready_is_logged_even_without_waiting():
+    r = in_netns(f"ip link add fh0 type dummy; ip link set fh0 up; exec {INIT} -w fh0 -- true")
+    assert r.returncode == 0
+    assert "interfaces ready after" in r.stderr
+    assert "waiting" not in r.stderr
 
 
 def test_interface_that_stays_down_times_out_with_124():
