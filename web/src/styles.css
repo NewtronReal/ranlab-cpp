@@ -104,3 +104,18 @@ tr.selected { background: color-mix(in srgb, #3b6fd8 10%, transparent); }
 .filter { display: flex; align-items: flex-end; gap: 0.5rem; }
 .filter input { min-width: 18rem; font-family: ui-monospace, monospace; }
 .packets td { font-variant-numeric: tabular-nums; }
+
+/* Link editor (Phase 28) */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}
+.link-editor {
+  margin: 1rem 0; padding: 0.75rem 1rem; border: 1px solid var(--border, #ccc);
+  border-radius: 6px; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end;
+}
+.link-editor h3 { flex-basis: 100%; margin: 0; }
+.link-editor label { display: flex; flex-direction: column; font-size: 0.9em; gap: 0.2rem; }
+.link-editor fieldset { display: flex; flex-wrap: wrap; gap: 0.75rem; flex-basis: 100%; }
+.link-editor input[type="number"] { width: 9em; }
+.link-editor .error, .link-editor .problems { flex-basis: 100%; }

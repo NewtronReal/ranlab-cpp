@@ -7,7 +7,7 @@ export function topology(status = "deployed", overrides: Partial<Topology> = {})
     running ? { name: `ranlab-x-${n}`, id: n, pid: 100, running: true } : null;
   const link = (node: string, vlan: number) => ({
     id: `${node}:eth1`, node, iface: "eth1", switch: "sw0", mode: "access", vlan, vlans: null,
-    mtu: 1500, state: "up", port: running ? `rl${node}` : null, present: running, up: running,
+    mtu: 1500, state: "up", impairment: null, port: running ? `rl${node}` : null, present: running, up: running,
   }); // prettier-ignore
   return {
     lab: "two-node-vlan",

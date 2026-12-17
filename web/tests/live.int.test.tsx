@@ -168,4 +168,50 @@ describe.skipIf(!api)("against a real ranlab-api", () => {
     expect(decoded.textContent).toContain("eth › vlan › ptp");
     await go("");
   }, 180_000);
+
+  // Phase 28 gate: change a deployed link at runtime from the lab page. The API
+  // applies it through netd (here the dry fake: it reports the port down and
+  // stops its counters), stores it, and every open page refetches.
+  it("edits a deployed link live: down with a new impairment, then back", async () => {
+    const lab = process.env.RANLAB_DEMO_LAB!;
+    const client = makeClient(api);
+    const T = { timeout: 10_000 };
+    const ruLink = async () =>
+      (await unwrap(client.GET("/api/v1/labs/{lab}/topology", { params: { path: { lab } } }))).links.find(
+        (l) => l.id === "ru1:fh0",
+      )!;
+    expect((await ruLink()).impairment).toEqual({ delayUs: 50, jitterUs: 5 }); // from fh-smoke.json
+
+    window.location.hash = `#/labs/${lab}`;
+    render(<App client={client} stream={{ url: api!.replace(/^http/, "ws") }} />);
+    const row = await screen.findByTestId("port-ru1:fh0", {}, T);
+    expect(within(row).getByText("+50 µs ±5 µs")).toBeTruthy();
+    const edit = async (change: Record<string, string>, expected: string) => {
+      fireEvent.click(within(row).getByRole("button", { name: "edit ru1:fh0" }));
+      const form = screen.getByRole("form", { name: "edit ru1:fh0" });
+      for (const [label, value] of Object.entries(change)) {
+        fireEvent.change(within(form).getByLabelText(label), { target: { value } });
+      }
+      fireEvent.click(within(form).getByRole("button", { name: "Apply" }));
+      await waitFor(() => expect(screen.getByRole("status").textContent).toBe(expected), T);
+    };
+
+    await edit({ State: "down", "Delay (µs)": "2000", "Jitter (µs)": "0", "Loss (%)": "1" },
+               "ru1:fh0: the port changed"); // prettier-ignore
+    await waitFor(() => expect(within(row).getByText("down (by the lab)")).toBeTruthy(), T);
+    expect(within(row).getByText("+2 ms · 1% loss")).toBeTruthy();
+    const now = await ruLink();
+    expect([now.state, now.present, now.up]).toEqual(["down", true, false]); // netd's view
+    // Down: the (fake) port carries nothing, so the poller reports 0 pps.
+    await waitFor(() => expect(within(row).getByText(/^0 pps/)).toBeTruthy(), T);
+
+    await edit({ State: "up", "Delay (µs)": "50", "Jitter (µs)": "5", "Loss (%)": "0" },
+               "ru1:fh0: the port changed"); // prettier-ignore
+    await waitFor(() => expect(within(row).getByText("+50 µs ±5 µs")).toBeTruthy(), T);
+    const back = await ruLink();
+    expect([back.state, back.up, back.impairment]).toEqual(["up", true, { delayUs: 50, jitterUs: 5 }]);
+    await waitFor(() => expect(within(row).getByText(/^[1-9]\d* pps/)).toBeTruthy(), T);
+    window.location.hash = "";
+    cleanup();
+  }, 60_000);
 });

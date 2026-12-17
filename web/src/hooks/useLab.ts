@@ -16,9 +16,11 @@ export interface LabState {
   rates: Record<string, PortStats>;
   error: string | null;
   stream: StreamStatus;
+  reload: () => void;
 }
 
-const REFETCH_ON = new Set(["lab.status", "node.agent"]);
+// link.changed: someone (maybe another tab) edited a link.
+const REFETCH_ON = new Set(["lab.status", "node.agent", "link.changed"]);
 
 export function useLab(
   client: Client,
@@ -71,9 +73,9 @@ export function useLab(
     ...stream,
     after: start,
     lab,
-    topics: ["lab.status", "node.agent", "port.stats"],
+    topics: ["lab.status", "node.agent", "link.changed", "port.stats"],
     onEvent,
     onGap: reload,
   });
-  return { topology, rates, error, stream: status };
+  return { topology, rates, error, stream: status, reload };
 }

@@ -4,6 +4,7 @@
 // Layout is deterministic and simple: switches in a middle column, lab nodes
 // alternating left and right of them, in lab-file order. The same lab always
 // draws the same way, which matters more in a lab tool than a clever layout.
+import { impairmentLabel } from "./linkPatch";
 import type { Edge, Node } from "@xyflow/react";
 
 import type { Schemas } from "../api/client";
@@ -106,7 +107,9 @@ export function toGraph(
       sourceHandle: left ? "right" : "left",
       target: `switch:${l.switch}`,
       targetHandle: left ? "left" : "right",
-      label: [`${l.iface} · ${vlanLabel(l)}`, rate].filter(Boolean).join(" · "),
+      label: [`${l.iface} · ${vlanLabel(l)}`, impairmentLabel(l.impairment), rate]
+        .filter(Boolean)
+        .join(" · "),
       className: `link ${health}${down ? " down" : ""}`,
       animated: Boolean(rates[portKey(l.node, l.iface)]?.pps),
       data: { link: l },

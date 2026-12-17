@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import type { Client } from "../api/client";
 import type { EventOptions } from "../hooks/useEvents";
 import { useLab } from "../hooks/useLab";
@@ -9,7 +11,9 @@ import {
   type PortRate,
   type Topology,
 } from "../topology/graph";
+import { impairmentLabel } from "../topology/linkPatch";
 import { TopologyView } from "../topology/TopologyView";
+import { LinkEditor } from "./LinkEditor";
 import { StatusBadge } from "./LabsView";
 
 export function LabPage({
@@ -21,7 +25,10 @@ export function LabPage({
   lab: string;
   stream?: Pick<EventOptions, "WebSocketImpl" | "url">;
 }) {
-  const { topology, rates, error } = useLab(client, lab, stream);
+  const { topology, rates, error, reload } = useLab(client, lab, stream);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  const link = topology?.links.find((l) => l.id === editing);
   return (
     <section className="lab-page">
       <p>
@@ -42,7 +49,22 @@ export function LabPage({
       {topology ? (
         <>
           <TopologyView topology={topology} rates={rates} />
-          <PortsTable topology={topology} rates={rates} />
+          <PortsTable topology={topology} rates={rates} onEdit={setEditing} />
+          {notice ? <p role="status" className="muted">{notice}</p> : null}
+          {link ? (
+            <LinkEditor
+              key={link.id}
+              client={client}
+              lab={lab}
+              link={link}
+              switches={topology.switches.map((s) => s.name)}
+              onDone={(message) => {
+                setEditing(null);
+                setNotice(message);
+                if (message) reload();
+              }}
+            />
+          ) : null}
         </>
       ) : (
         <p className="muted">Loading…</p>
@@ -60,9 +82,11 @@ function linkState(topo: Topology, l: Topology["links"][number]): string {
 export function PortsTable({
   topology,
   rates,
+  onEdit,
 }: {
   topology: Topology;
   rates: Record<string, PortRate>;
+  onEdit?: (link: string) => void;
 }) {
   return (
     <table className="labs ports">
@@ -74,7 +98,9 @@ export function PortsTable({
           <th scope="col">Switch</th>
           <th scope="col">VLANs</th>
           <th scope="col">State</th>
+          <th scope="col">Impairment</th>
           <th scope="col">Traffic</th>
+          {onEdit ? <th scope="col"><span className="sr-only">Edit</span></th> : null}
         </tr>
       </thead>
       <tbody>
@@ -88,7 +114,15 @@ export function PortsTable({
             <td>{l.switch}</td>
             <td>{vlanLabel(l)}</td>
             <td>{linkState(topology, l)}</td>
+            <td>{impairmentLabel(l.impairment) || "—"}</td>
             <td>{formatRate(rates[portKey(l.node, l.iface)]) || "—"}</td>
+            {onEdit ? (
+              <td>
+                <button type="button" onClick={() => onEdit(l.id)} aria-label={`edit ${l.id}`}>
+                  Edit
+                </button>
+              </td>
+            ) : null}
           </tr>
         ))}
       </tbody>
