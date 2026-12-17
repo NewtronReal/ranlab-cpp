@@ -4,11 +4,17 @@ ranlab version             print the version
 ranlab validate FILE...    check lab files without deploying them
 ranlab up FILE             start a lab: containers, then switches and ports via ranlab-netd
 ranlab down LAB            remove a lab, given its file or its name
+ranlab serve               run ranlab-api (HTTP) on 127.0.0.1:8080
+
+up and down work directly (Docker + ranlab-netd from this process) or, with
+--api URL or $RANLAB_API, through a running ranlab-api.
 """
 
 from __future__ import annotations
 
 import argparse
+import ipaddress
+import os
 import sys
 from pathlib import Path
 from typing import TextIO
@@ -32,11 +38,18 @@ def _parser() -> argparse.ArgumentParser:
     u.add_argument("--no-init", action="store_true", help="don't wrap node commands in ranlab-init")
     d = sub.add_parser("down", help="remove a lab")
     d.add_argument("lab", metavar="LAB", help="lab file or lab name")
-    for sp in (u, d):
+    srv = sub.add_parser("serve", help="run ranlab-api")
+    srv.add_argument("--host", default="127.0.0.1", help="address to bind (default 127.0.0.1)")
+    srv.add_argument("--port", type=int, default=8080)
+    for sp in (u, d, srv):
         sp.add_argument(
             "--netd-socket",
             metavar="PATH",
             help="ranlab-netd socket (default $RANLAB_NETD_SOCKET or /run/ranlab/netd.sock)",
+        )
+    for sp in (u, d):
+        sp.add_argument(
+            "--api", metavar="URL", default=None, help="go through ranlab-api at URL ($RANLAB_API)"
         )
     return p
 
@@ -51,9 +64,16 @@ def run(argv: list[str], stdout: TextIO, stderr: TextIO) -> int:
     if args.command == "version":
         print(f"ranlab {__version__}", file=stdout)
         return EXIT_OK
+    if args.command == "serve":
+        return _serve(args.host, args.port, args.netd_socket, stderr)
+    api = getattr(args, "api", None) or os.environ.get("RANLAB_API")
     if args.command == "up":
+        if api:
+            return _up_api(args.file, api, stdout, stderr)
         return _up(args.file, args.netd_socket, not args.no_init, stdout, stderr)
     if args.command == "down":
+        if api:
+            return _down_api(args.lab, api, stdout, stderr)
         return _down(args.lab, args.netd_socket, stdout, stderr)
     return _validate(args.files, stdout, stderr)
 
@@ -135,6 +155,84 @@ def _down(target: str, socket: str | None, stdout: TextIO, stderr: TextIO) -> in
     print(
         f"lab {name!r} is down ({report.containers_removed} containers, "
         f"{len(report.links_deleted)} links removed)",
+        file=stdout,
+    )
+    return EXIT_OK
+
+
+def _serve(host: str, port: int, socket: str | None, stderr: TextIO) -> int:
+    import uvicorn
+
+    from .api.main import build_app
+
+    try:
+        loopback = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        loopback = host == "localhost"
+    if not loopback:
+        print(
+            f"warning: ranlab-api has no authentication; anyone who can reach {host}:{port} "
+            "can start containers on this machine",
+            file=stderr,
+        )
+    uvicorn.run(build_app(socket), host=host, port=port)
+    return EXIT_OK
+
+
+def _up_api(f: str, url: str, stdout: TextIO, stderr: TextIO) -> int:
+    from .api.client import ApiClient, ApiProblem
+
+    lab = _load_or_report(f, stderr)  # fail fast, with file-relative messages
+    if lab is None:
+        return EXIT_INVALID
+    client = ApiClient(url)
+    try:
+        try:
+            client.request("POST", "/api/v1/labs", Path(f).read_bytes())
+        except ApiProblem as e:
+            if e.status != 409:
+                raise
+            stored = client.request("GET", f"/api/v1/labs/{lab.name}")["definition"]
+            if stored != lab.model_dump(by_alias=True, exclude_none=True):
+                print(
+                    f"ranlab up: the API already has a different lab named {lab.name!r}; "
+                    f"run `ranlab down {lab.name} --api {url}` first",
+                    file=stderr,
+                )
+                return EXIT_INVALID
+        result = client.request("POST", f"/api/v1/labs/{lab.name}/deploy")
+    except (ApiProblem, ConnectionError) as e:
+        print(f"ranlab up: {e}", file=stderr)
+        return EXIT_INVALID
+    for c in result["containers"]:
+        print(f"{c['node']:<16} {c['name']:<32} pid {c['pid']}", file=stdout)
+    for change in result["changed"]:
+        print(f"  + {change}", file=stdout)
+    n = len(result["changed"])
+    what = f"{n} fabric changes" if n else "fabric unchanged"
+    print(f"lab {lab.name!r} is up ({len(lab.nodes)} nodes, {what}) via {url}", file=stdout)
+    return EXIT_OK
+
+
+def _down_api(target: str, url: str, stdout: TextIO, stderr: TextIO) -> int:
+    from .api.client import ApiClient, ApiProblem
+
+    name = target
+    if Path(target).exists():
+        lab = _load_or_report(target, stderr)
+        if lab is None:
+            return EXIT_INVALID
+        name = lab.name
+    client = ApiClient(url)
+    try:
+        result = client.request("POST", f"/api/v1/labs/{name}/destroy")
+        client.request("DELETE", f"/api/v1/labs/{name}")
+    except (ApiProblem, ConnectionError) as e:
+        print(f"ranlab down: {e}", file=stderr)
+        return EXIT_INVALID
+    print(
+        f"lab {name!r} is down ({result['containers_removed']} containers, "
+        f"{len(result['links_deleted'])} links removed) via {url}",
         file=stdout,
     )
     return EXIT_OK

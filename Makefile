@@ -16,7 +16,7 @@ PY_SRC  := controller scripts init/tests
 INIT_CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror
 
 .PHONY: all venv lint fmt test schema-check netd netd-test fabric-test init init-static init-test \
-	e2e preflight fabric-demo clean help
+	e2e openapi serve preflight fabric-demo clean help
 
 all: lint schema-check netd-test test init-test ## Everything CI runs (netd first: test uses it)
 
@@ -69,6 +69,12 @@ e2e: ## End-to-end test with real containers (starts ranlab-netd with sudo)
 	$(MAKE) netd PRESET=release
 	$(MAKE) init-static
 	./tests/e2e/two-node-vlan.sh
+
+openapi: ## Regenerate api/openapi.yaml from the FastAPI app (CI checks it is current)
+	$(PY) scripts/export-openapi.py
+
+serve: ## Run ranlab-api on 127.0.0.1:8080
+	$(BIN)/ranlab serve
 
 schema-check: ## Validate schemas, examples and schema test fixtures
 	$(PY) -I scripts/validate-schemas.py
