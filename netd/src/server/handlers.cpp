@@ -14,6 +14,7 @@
 #include "netfab/inventory.hpp"
 #include "netfab/link.hpp"
 #include "netfab/names.hpp"
+#include "netfab/netem.hpp"
 #include "netfab/netns.hpp"
 #include "netfab/port.hpp"
 #include "version.hpp"
@@ -90,6 +91,15 @@ long long int_arg(const json& args, const char* key, long long lo, long long hi)
     }
     const auto v = args[key].get<long long>();
     if (v < lo || v > hi) {
+        throw BadRequest(std::string(key) + " out of range: " + std::to_string(v));
+    }
+    return v;
+}
+
+double number_arg(const json& args, const char* key, double lo, double hi) {
+    if (!args[key].is_number()) throw BadRequest(std::string("non-numeric field: ") + key);
+    const auto v = args[key].get<double>();
+    if (!(v >= lo && v <= hi)) {  // also refuses NaN
         throw BadRequest(std::string(key) + " out of range: " + std::to_string(v));
     }
     return v;
@@ -235,6 +245,45 @@ json op_ensure_port(const json& args, Context& ctx) {
     }
     if (link.value().up != up) {
         check(netfab::set_link_up(ctx.nl, port, up));
+        changed = true;
+    }
+    return {{"name", port}, {"changed", changed}};
+}
+
+// tc netem on the port's host end (traffic going *to* the node). Absent fields
+// are 0; all 0 means no impairment, and removes any. Idempotent: read back first.
+json op_ensure_impairment(const json& args, Context& ctx) {
+    only_fields(args, {"lab", "node", "iface", "delay_us", "jitter_us", "loss_pct", "rate_mbit"});
+    const auto port =
+        netfab::port_name(name_arg(args, "lab"), name_arg(args, "node"), iface_arg(args));
+    constexpr long long kMaxUs = 60'000'000;  // a minute: anything more is a mistake
+    auto us = [&](const char* key) {
+        return args.contains(key) ? static_cast<std::uint64_t>(int_arg(args, key, 0, kMaxUs)) : 0U;
+    };
+    auto num = [&](const char* key, double hi) {
+        return args.contains(key) ? number_arg(args, key, 0.0, hi) : 0.0;
+    };
+    const netfab::Netem want = netfab::netem_from(us("delay_us"), us("jitter_us"),
+                                                  num("loss_pct", 100.0), num("rate_mbit", 1e6));
+
+    auto link = netfab::get_link(ctx.nl, port);
+    if (!link.ok()) {
+        if (link.status().code() == ENODEV) {
+            throw Failed(Status::error(ENOENT, "ensure_impairment " + port, "no such port"));
+        }
+        throw Failed(link.status());
+    }
+    const int index = link.value().index;
+    auto have = netfab::read_netem(ctx.nl, index);
+    if (!have.ok()) throw Failed(have.status());
+    bool changed = false;
+    if (want.empty()) {
+        if (have.value().has_value()) {
+            check(netfab::clear_root_qdisc(ctx.nl, index));
+            changed = true;
+        }
+    } else if (!have.value().has_value() || *have.value() != want) {
+        check(netfab::set_netem(ctx.nl, index, want));
         changed = true;
     }
     return {{"name", port}, {"changed", changed}};
@@ -470,6 +519,8 @@ json handle_request(const json& request, Context& ctx) {
             result = op_ensure_port(args, ctx);
         else if (op == "delete_port")
             result = op_delete_port(args, ctx);
+        else if (op == "ensure_impairment")
+            result = op_ensure_impairment(args, ctx);
         else if (op == "list")
             result = op_list(args, ctx);
         else if (op == "teardown")

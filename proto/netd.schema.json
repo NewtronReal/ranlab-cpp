@@ -8,7 +8,8 @@
   "additionalProperties": false,
   "properties": {
     "id": { "type": "integer", "minimum": 0 },
-    "op": { "enum": ["hello", "ensure_switch", "delete_switch", "ensure_port", "delete_port", "list", "teardown",
+    "op": { "enum": ["hello", "ensure_switch", "delete_switch", "ensure_port", "delete_port",
+                         "ensure_impairment", "list", "teardown",
                          "capture_start", "capture_stop", "capture_stats",
                          "capture_window"] },
     "args": { "type": "object" }
@@ -24,6 +25,8 @@
       "then": { "properties": { "args": { "$ref": "#/$defs/portRef" } } } },
     { "if": { "properties": { "op": { "enum": ["list", "capture_stats"] } } },
       "then": { "properties": { "args": { "$ref": "#/$defs/listArgs" } } } },
+    { "if": { "properties": { "op": { "const": "ensure_impairment" } } },
+      "then": { "properties": { "args": { "$ref": "#/$defs/impairment" } } } },
     { "if": { "properties": { "op": { "const": "teardown" } } },
       "then": { "properties": { "args": { "$ref": "#/$defs/labOnly" } } } }
   ],
@@ -49,6 +52,17 @@
       "properties": {
         "lab": { "$ref": "#/$defs/name" }, "node": { "$ref": "#/$defs/name" },
         "iface": { "$ref": "#/$defs/iface" }
+      }
+    },
+    "impairment": {
+      "type": "object", "required": ["lab", "node", "iface"], "additionalProperties": false,
+      "properties": {
+        "lab": { "$ref": "#/$defs/name" }, "node": { "$ref": "#/$defs/name" },
+        "iface": { "$ref": "#/$defs/iface" },
+        "delay_us": { "type": "integer", "minimum": 0, "maximum": 60000000 },
+        "jitter_us": { "type": "integer", "minimum": 0, "maximum": 60000000 },
+        "loss_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "rate_mbit": { "type": "number", "minimum": 0, "maximum": 1000000 }
       }
     },
     "ensurePort": {

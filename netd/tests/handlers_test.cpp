@@ -106,6 +106,24 @@ TEST_F(Handlers, PortFieldRanges) {
     expect_error({{"id", 1}, {"op", "ensure_port"}, {"args", a}}, "EINVAL", "state");
 }
 
+TEST_F(Handlers, ImpairmentFieldRanges) {
+    const json base = {{"lab", "lab"}, {"node", "ru1"}, {"iface", "fh0"}};
+    auto req = [&](const char* key, const json& v) {
+        json a = base;
+        a[key] = v;
+        return json{{"id", 1}, {"op", "ensure_impairment"}, {"args", a}};
+    };
+    expect_error(req("delay_us", -1), "EINVAL", "delay_us out of range");
+    expect_error(req("delay_us", 60'000'001), "EINVAL", "delay_us out of range");
+    expect_error(req("delay_us", 1.5), "EINVAL", "non-integer field: delay_us");
+    expect_error(req("jitter_us", -5), "EINVAL", "jitter_us out of range");
+    expect_error(req("loss_pct", 100.5), "EINVAL", "loss_pct out of range");
+    expect_error(req("loss_pct", "1%"), "EINVAL", "non-numeric field: loss_pct");
+    expect_error(req("rate_mbit", -1), "EINVAL", "rate_mbit out of range");
+    expect_error(req("burst", 1), "EINVAL", "burst");
+    expect_error(req("iface", "eth0; rm"), "EINVAL", "invalid iface");
+}
+
 TEST(ErrnoName, KnownAndUnknown) {
     EXPECT_EQ(errno_name(EPERM), "EPERM");
     EXPECT_EQ(errno_name(ENOSYS), "ENOSYS");

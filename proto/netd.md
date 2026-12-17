@@ -102,6 +102,15 @@ changed when different) and sets the state. netd refuses a `pid` whose network
 namespace is netd's own (that would put interfaces on the host).
 Result: `{"name": "rl...", "changed": bool}`.
 
+### `ensure_impairment`
+Args: `lab`, `node`, `iface`, and any of `delay_us` (0-60000000), `jitter_us`
+(0-60000000), `loss_pct` (0-100), `rate_mbit` (0-1000000). Makes the port's host
+end have exactly this `tc netem` root qdisc: it delays, jitters, drops and
+rate-limits traffic going **to** the node. Fields left out are 0; all 0 removes the
+impairment (back to the kernel's default qdisc). Read back first: `changed` is
+false when the port already has these settings. `ENOENT` when there is no such
+port. Result: `{"name", "changed"}`.
+
 ### `delete_port`
 Args: `lab`, `node`, `iface`. Result: `{"name", "changed"}`.
 

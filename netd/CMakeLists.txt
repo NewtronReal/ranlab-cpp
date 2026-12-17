@@ -57,6 +57,7 @@ add_library(netd_core STATIC
   src/netfab/port.cpp
   src/netfab/switch_driver.cpp
   src/netfab/inventory.cpp
+  src/netfab/netem.cpp
   src/netlink/attr.cpp
   src/ipc/frame.cpp
   src/capture/counters.cpp
@@ -101,7 +102,8 @@ if(RANLAB_TESTS)
     tests/integration/port_integration_test.cpp
     tests/integration/vlan_integration_test.cpp
     tests/integration/inventory_integration_test.cpp
-    tests/integration/capture_integration_test.cpp)
+    tests/integration/capture_integration_test.cpp
+    tests/integration/netem_integration_test.cpp)
   target_link_libraries(netd_integration_tests PRIVATE netd_core ranlab_warnings GTest::gtest_main)
   find_program(UNSHARE unshare REQUIRED)
   add_test(NAME integration
