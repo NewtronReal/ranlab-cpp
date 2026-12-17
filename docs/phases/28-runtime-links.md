@@ -119,7 +119,7 @@ field you own, or delete first.
 ### Idempotent ops: read, compare, act
 `ensure_impairment` reads the current netem, compares it with what was asked,
 and changes it only if they differ. This is the same pattern as `ensure_port`
-(Phase 7). It buys three things:
+(Phase 12). It buys three things:
 - **Retries are safe.** Sending a PATCH twice does the same as sending it once.
 - **`changed` is truthful.** The UI can say "the port already matched".
 - **Reconcile can ask about every port on every deploy.** That is how an
@@ -147,7 +147,7 @@ Moving a VLAN or taking a link down never deletes the veth:
 - A VLAN move rewrites the bridge's per-port VLAN table: an `RTM_DELLINK`
   clears the old entries, then an `RTM_SETLINK` adds the new ones. Both are in
   the `AF_BRIDGE` family, with `IFLA_BRIDGE_VLAN_INFO` inside `IFLA_AF_SPEC`
-  (Phase 6).
+  (Phase 9).
 - Down/up flips `IFF_UP` on the host end. The node's own `eth1` stays up but
   loses carrier.
 - netem is a qdisc swap.
