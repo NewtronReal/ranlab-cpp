@@ -32,7 +32,7 @@ An open-source lab for O-RAN node development. You describe nodes (O-RU, O-DU, P
 
 ## Goals and scope
 
-The core is a single controller, `ranlabd`. It reads a lab file, starts containers on VLAN-tagged switch ports, and streams each node's status, hook events and packets to a CLI and a web UI. Anything O-RAN-specific beyond that (vendor nodes, YANG models, conformance logic) stays out of the core and comes in as packages or plugins.
+The core is a controller split into two processes ([ADR 0002](docs/adr/0002-cpp-python-split.md)): `ranlab-api`, an unprivileged Python service, and `ranlab-netd`, a small privileged C++ daemon. Together they read a lab file, starts containers on VLAN-tagged switch ports, and streams each node's status, hook events and packets to a CLI and a web UI. Anything O-RAN-specific beyond that (vendor nodes, YANG models, conformance logic) stays out of the core and comes in as packages or plugins.
 
 ### In scope for v1
 
@@ -59,40 +59,49 @@ The core is a single controller, `ranlabd`. It reads a lab file, starts containe
             └──────┬───────┘                 └──────┬───────┘
                    │      REST + WebSocket          │
 ┌──────────────────┴────────────────────────────────┴───────────────────┐
-│ ranlabd  (Go daemon, CAP_NET_ADMIN)                                   │
-│  ┌──────────────┐ ┌────────────────┐ ┌───────────────┐ ┌────────────┐ │
-│  │Lab reconciler│ │Package registry│ │Network manager│ │Capture mgr │ │
-│  └──────────────┘ └────────────────┘ └───────────────┘ └────────────┘ │
-│  ┌──────────────┐ ┌────────────────┐ ┌──────────────────────────────┐ │
-│  │  Agent hub   │ │  API catalog   │ │ Event bus + store (SQLite)   │ │
-│  └──────▲───────┘ └────────────────┘ └──────────────────────────────┘ │
-└─────────┼──────────────────────────┬──────────────────────────────────┘
-          │                          │ creates veths, sets VLANs, taps ports
-          │      ┌───────────────────▼───────────────────────────┐
-          │      │  Lab switch: Linux bridge, vlan_filtering=1   │
-          │      └──┬──────────┬──────────────┬─────────────┬────┘
-          │         ● tap      ● tap          ● tap         ● tap   (host-side veth)
-          │      ┌──┴───┐   ┌──┴───┐   ┌──────┴──────┐  ┌───┴────────┐
-          │      │ O-RU │   │ O-DU │   │ PTP GM      │  │Orchestrator│
-          │      │ SDK  │   │ SDK  │   │ linuxptp    │  │ SDK        │
-          │      └──┬───┘   └──┬───┘   └──────┬──────┘  └───┬────────┘
-          └ ─ ─ ─ ─ ┴ ─ ─ ─ ─ ─┴─ ─ ─ ─ ─ ─ ─ ┴ ─ ─ ─ ─ ─ ─ ┘
+│ ranlab-api  (Python, FastAPI, unprivileged)                           │
+│  ┌──────────────┐ ┌────────────────┐ ┌──────────────┐ ┌─────────────┐ │
+│  │Lab reconciler│ │Package registry│ │  Agent hub   │ │ API catalog │ │
+│  └──────────────┘ └────────────────┘ └──────▲───────┘ └─────────────┘ │
+│  ┌──────────────────────────────┐           │                         │
+│  │ Event bus + store (SQLite)   │           │                         │
+│  └──────────────────────────────┘           │                         │
+└─────────────────┬───────────────────────────┼─────────────────────────┘
+                  │ Unix socket, protobuf     │
+┌─────────────────▼───────────────────────────┼─────────────────────────┐
+│ ranlab-netd  (C++17, CAP_NET_ADMIN/NET_RAW) │                         │
+│  ┌───────────────┐ ┌─────────────┐          │                         │
+│  │Network manager│ │ Capture mgr │          │                         │
+│  └───────────────┘ └─────────────┘          │                         │
+└─────────┬───────────────────────────────────┼─────────────────────────┘
+          │ creates veths, sets VLANs, taps ports
+       ┌──▼────────────────────────────────────────────┐
+       │  Lab switch: Linux bridge, vlan_filtering=1   │
+       └──┬──────────┬──────────────┬─────────────┬────┘
+          ● tap      ● tap          ● tap         ● tap   (host-side veth)
+       ┌──┴───┐   ┌──┴───┐   ┌──────┴──────┐  ┌───┴────────┐
+       │ O-RU │   │ O-DU │   │ PTP GM      │  │Orchestrator│
+       │ SDK  │   │ SDK  │   │ linuxptp    │  │ SDK        │
+       └──┬───┘   └──┬───┘   └──────┬──────┘  └───┬────────┘
+          └ ─ ─ ─ ─ ─┴─ ─ ─ ─ ─ ─ ─ ┴ ─ ─ ─ ─ ─ ─ ┘ ─ ─ ▶ agent hub
             SDK Unix socket per node (out of band of the data plane)
 ```
 
 The data plane (switch, veths, VLANs) and the telemetry path (SDK sockets) never share a link. A node whose networking is broken can still report its stages.
 
+Only `ranlab-netd` holds capabilities, and it never parses untrusted input (package zips, user JSON, HTTP): `ranlab-api` validates everything first and sends netd small typed requests, which netd checks again. This is privilege separation, as in OpenSSH.
+
 ### Controller modules
 
-| Module | Responsibility |
-| --- | --- |
-| Lab reconciler | Takes the desired state from `lab.json` and the actual state from Docker and netlink, then loops until they match. Idempotent and safe across restarts. |
-| Package registry | Imports `.rlpkg`, validates it, builds the image and caches it by content digest. |
-| Network manager | Handles veth pairs, bridges, VLAN membership and `tc netem`. All switch work goes through a `SwitchDriver` interface. |
-| Capture manager | Runs one AF_PACKET worker per port and keeps the counters and pcapng rings. |
-| Agent hub | Owns one Unix socket per node and speaks the SDK protocol. |
-| API catalog | Merges the manifest, SDK registrations and probe results into one catalog. |
-| Event bus + store | SQLite for state, plus pub/sub to WebSocket clients. |
+| Module | Process | Responsibility |
+| --- | --- | --- |
+| Lab reconciler | api (Python) | Takes the desired state from `lab.json` and the actual state from Docker and netlink, then loops until they match. Idempotent and safe across restarts. |
+| Package registry | api (Python) | Imports `.rlpkg`, validates it, builds the image and caches it by content digest. |
+| Network manager | netd (C++) | Handles veth pairs, bridges, VLAN membership and `tc netem`. All switch work goes through a `SwitchDriver` interface (an abstract C++ class). |
+| Capture manager | netd (C++) | Runs one AF_PACKET worker per port and keeps the counters and pcapng rings. |
+| Agent hub | api (Python) | Owns one Unix socket per node and speaks the SDK protocol. |
+| API catalog | api (Python) | Merges the manifest, SDK registrations and probe results into one catalog. |
+| Event bus + store | api (Python) | SQLite for state, plus pub/sub to WebSocket clients. |
 
 ---
 
@@ -106,7 +115,7 @@ The data plane (switch, veths, VLANs) and the telemetry path (SDK sockets) never
 | Extension point | Core interface |
 | --- | --- |
 | Node package | `node.json` + Dockerfile |
-| Switch driver | `SwitchDriver` (Go interface) |
+| Switch driver | `SwitchDriver` (abstract C++ class in netd) |
 | Protocol decoder | `Decoder` plugin, or a tshark dissector |
 | UI panel | Inspector `ui` hint, or a panel bundle |
 | Auth | Reverse proxy in front of the API |
@@ -235,7 +244,7 @@ Docker networks don't work for the data plane, for these reasons:
    - A trunk port gets each VLAN tagged. The node creates its own `fh0.100` subinterfaces.
 7. **Apply impairments and start capture.** Apply `tc netem` on the host end if the lab has impairments, then start the port's capture worker.
 
-Do every step through netlink (`github.com/vishvananda/netlink`), not by shelling out to `ip` or `bridge`.
+Do every step through rtnetlink (`libmnl` in `ranlab-netd`), not by shelling out to `ip` or `bridge`. Steps 1-3 (Docker) run in `ranlab-api`; steps 4-7 are requests to `ranlab-netd`.
 
 ### Runtime operations (no node restart)
 
@@ -256,7 +265,7 @@ Routing never happens in the host network namespace. The Linux bridge driver com
 
 Capture runs on the **host-side veth** of every port, so it sees exactly what the node sent and received, including VLAN tags on trunk ports.
 
-1. **Capture worker.** Each port gets an AF_PACKET socket with a TPACKET_V3 ring and an optional BPF filter. The kernel moves VLAN tags into packet metadata, so reinsert them from auxdata. libpcap and gopacket's pcap path do this automatically.
+1. **Capture worker.** Each port gets an AF_PACKET socket with a TPACKET_V3 ring and an optional BPF filter. The kernel moves VLAN tags into packet metadata, so reinsert them from auxdata. libpcap does this automatically; a hand-written TPACKET_V3 reader in netd must do it itself.
 2. **Counters.** Every second, publish per-port bytes, packets and drops, broken down by VLAN and by EtherType (eCPRI `0xAEFE`, PTP `0x88F7`, IPv4, IPv6, ARP).
 3. **Pcap rings.** Keep a size-capped, rotating pcapng ring per port on disk, available for download.
 4. **Packet list on demand.** The UI subscribes to a port with a filter. The server samples and rate-limits summaries, because U-plane traffic can far outrun what a browser can render.
@@ -438,20 +447,22 @@ The frontend uses React, TypeScript and Vite. React Flow draws the topology canv
 
 ```
 ranlab/
-├── cmd/ranlabd/         controller daemon
-├── cmd/ranlab/          CLI
-├── cmd/ranlab-init/     in-container entrypoint wrapper (static binary)
-├── internal/
-│   ├── lab/             reconciler, store (SQLite)
-│   ├── netfab/          veth, bridge, VLAN, tc; SwitchDriver
-│   ├── capture/         AF_PACKET workers, counters, pcapng rings
-│   ├── agenthub/        per-node Unix sockets, SDK protocol
-│   ├── pkg/             .rlpkg import, validation, image build
-│   ├── catalog/         API discovery and probes
-│   └── api/             REST, WebSocket, event bus
-├── api/openapi.yaml     REST API spec
+├── controller/          Python: ranlab-api (FastAPI) and the ranlab CLI
+│   └── src/ranlab_controller/
+│       ├── lab/         lab loading, validation, reconciler
+│       ├── pkg/         .rlpkg import, validation, image build
+│       ├── agenthub/    per-node Unix sockets, SDK protocol
+│       ├── catalog/     API discovery and probes
+│       ├── netd/        client for ranlab-netd
+│       └── api/         REST, WebSocket, event bus, store (SQLite)
+├── netd/                C++17: ranlab-netd (privileged)
+│   ├── src/netfab/      veth, bridge, VLAN, netns, tc; SwitchDriver
+│   └── src/capture/     AF_PACKET workers, counters, pcapng rings
+├── init/                C: ranlab-init, in-container entrypoint wrapper (static binary)
+├── api/openapi.yaml     REST API spec (exported from FastAPI, checked in CI)
+├── proto/netd.proto     api <-> netd protocol
 ├── proto/agent.proto    SDK wire protocol
-├── schema/              node.schema.json, lab.schema.json
+├── schema/              node.schema.json, lab.schema.json, common.schema.json
 ├── sdk/cpp/             headers, C ABI, CMake
 ├── sdk/python/          pure-Python package
 ├── web/                 React frontend
@@ -459,18 +470,21 @@ ranlab/
 ├── examples/labs/       fh-smoke.json and others
 ├── tests/e2e/           labs deployed and asserted in CI
 ├── scripts/preflight.sh host capability check
-└── docs/
+└── docs/                plan, design notes, ADRs
 ```
 
 | Layer | Choice |
 | --- | --- |
-| Controller | Go, built as one static binary |
-| Containers | Docker Engine API (Podman later, behind the same interface) |
-| Netlink | `github.com/vishvananda/netlink`, `github.com/vishvananda/netns` |
-| Capture | `github.com/gopacket/gopacket` (afpacket, pcapgo) |
+| API service and CLI | Python 3.12+, FastAPI, Pydantic, jsonschema |
+| Privileged network daemon | C++17, CMake, GoogleTest |
+| Entrypoint wrapper | C, statically linked |
+| Containers | Docker Engine API via docker-py (Podman later, behind the same interface) |
+| Netlink | rtnetlink through `libmnl` |
+| Capture | AF_PACKET TPACKET_V3 rings; pcapng via `libpcap` |
 | Deep decode | tshark (optional) |
 | Store | SQLite |
 | API | REST + WebSocket, OpenAPI 3 |
+| api <-> netd | Protobuf over a Unix socket |
 | SDK wire | Protobuf over a Unix socket |
 | SDK C++ | C++17, CMake, C ABI core |
 | SDK Python | Pure Python |
@@ -512,7 +526,7 @@ Each phase ends at a gate you can verify. Downstream projects can start building
 | Phase | Deliverables | Gate (exit criteria) |
 | --- | --- | --- |
 | **0 · Foundations** | Repo, Apache-2.0, DCO, `node.schema.json`, `lab.schema.json`, `proto/agent.proto`, `scripts/preflight.sh` | Schemas and wire spec reviewed and tagged `v0`; preflight passes on the dev machine |
-| **1 · Fabric** | `ranlabd` deploys `lab.json`: containers, `ranlab-init`, veth plumbing, Linux bridge VLANs, access and trunk ports. CLI `ranlab up` / `ranlab down` | Two nodes ping each other on VLAN 100 and can't reach a node on VLAN 200; `ranlab down` leaves no stray interfaces |
+| **1 · Fabric** | `ranlab-api` + `ranlab-netd` deploy `lab.json`: containers, `ranlab-init`, veth plumbing, Linux bridge VLANs, access and trunk ports. CLI `ranlab up` / `ranlab down` | Two nodes ping each other on VLAN 100 and can't reach a node on VLAN 200; `ranlab down` leaves no stray interfaces |
 | **2 · Packages** | `.rlpkg` import, zip safety checks, schema validation, image build and digest cache; `ranlab pkg build` | Dummy O-RU deploys straight from its zip |
 | **3 · Observability** | Per-port capture, counters, rotating pcapng; Python and C++ SDK (stages, metrics, inspectors, actions) over the Unix socket; event WebSocket | Stage timeline and live packets-per-second stream over the WebSocket |
 | **4 · Frontend** | Topology canvas, node view, traffic view, packages view, API catalog (manifest, SDK, OpenAPI, NETCONF) | A PTP GM + O-DU + O-RU demo lab runs end to end in the UI |
@@ -565,9 +579,10 @@ Read this section before changing code.
 
 ### Code conventions
 
-- **Go.** Use `gofmt` and `go vet`. Errors are wrapped with context. No shelling out to `ip`, `bridge` or `tc` in production code; use netlink. (Tests may use the CLI tools to verify state.)
+- **Python (controller).** Typed, formatted and linted with `ruff` (`ruff.toml`). Errors carry context (`raise ... from e`).
+- **C++ (netd).** C++17, CMake, `clang-format`, warnings as errors. Every request from the API is validated again in netd. No shelling out to `ip`, `bridge` or `tc` in production code; use rtnetlink. (Tests may use the CLI tools to verify state.)
 - **Unit tests** cover pure logic: schema validation, zip checks, the reconciler diff and name hashing.
-- **Integration tests** for `netfab` run in a throwaway network namespace and are tagged `//go:build integration`.
+- **Integration tests** for `netfab` run in a throwaway network namespace and run inside a user namespace (`unshare --user --map-root-user --net`), so they need no root.
 - **C++ SDK.** C++17 and CMake. It must build on aarch64 and x86_64. The C ABI is stable once tagged.
 - **Python SDK.** Pure Python, standard library plus `protobuf` only, and typed.
 - **Commits** are small, one concern each, and carry `Signed-off-by:`.

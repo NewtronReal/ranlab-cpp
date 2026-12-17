@@ -10,7 +10,7 @@ the controller which node is talking. The controller's event bus then fans event
 subscribers (Web UI, CLI) over `GET /api/v1/ws`, filtered by topic, lab and node.
 
 ```
-ru1 SDK ──agent.sock──▶ ranlabd event bus ──WebSocket──▶ UI / CLI
+ru1 SDK ──agent.sock──▶ ranlab-api event bus ──WebSocket──▶ UI / CLI
 ```
 
 Only the controller and humans consume events. Nodes can't see each other's telemetry.
@@ -22,7 +22,7 @@ routed by the controller. The routes are declared in the lab file, so the wiring
 declarative and reproducible, just like `links[]`.
 
 ```
-ru1 SDK ──▶ ranlabd bus ──┬──▶ UI / CLI (WebSocket)
+ru1 SDK ──▶ ranlab-api bus ──┬──▶ UI / CLI (WebSocket)
                           ├──▶ external tools (SSE: GET /api/v1/streams)
                           └──▶ smo SDK (Deliver over smo's agent.sock)
 ```
