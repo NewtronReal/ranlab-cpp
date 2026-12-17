@@ -29,5 +29,6 @@ assumes the ones before it.
 | 20 | [The Python SDK](20-python-sdk.md) |
 | 21 | [Inspectors, actions and invoke](21-inspectors.md) |
 | 21b | [Stream routes (node-to-node events)](21b-stream-routes.md) |
+| 21c | [The C++ SDK and the shared conformance suite](21c-cpp-sdk.md) |
 
 Architecture decisions are in [../adr](../adr). The order of work is in [../PLAN.md](../PLAN.md).
