@@ -127,6 +127,7 @@ class Fabric:
         self.lock = threading.Lock()
         self.links: dict[str, dict[str, Any]] = {}
         self.ports: dict[str, dict[str, Any]] = {}
+        self.impairments: dict[str, dict[str, Any]] = {}  # alias -> netem settings
 
     def wire(self, lab: dict[str, Any]) -> None:
         for sw in lab.get("switches", []):
@@ -150,15 +151,45 @@ class Fabric:
                 "up": a.get("state", "up") == "up", "mtu": a.get("mtu", 1500),
                 "mode": a["mode"], "vlans": a.get("vlans") or [a.get("vlan")]}  # fmt: skip
         changed = self.links.get(alias) != link
+        self.fold(alias)  # counters so far at the old rate, from now at the new one
         self.links[alias] = link
         return {"name": link["name"], "changed": changed}
+
+    def ensure_impairment(self, **a: Any) -> dict[str, Any]:
+        alias = f"ranlab:{a['lab']}/{a['node']}/{a['iface']}"
+        if alias not in self.links:
+            raise KeyError(f"no port {alias}")
+        settings = {k: v for k, v in a.items() if k not in ("lab", "node", "iface") and v}
+        changed = self.impairments.get(alias, {}) != settings
+        self.fold(alias)
+        if settings:
+            self.impairments[alias] = settings
+        else:
+            self.impairments.pop(alias, None)
+        return {"name": self.links[alias]["name"], "changed": changed}
+
+    def pps(self, alias: str) -> float:
+        """Synthetic packets/s: none while down, fewer with loss."""
+        link = self.links[alias]
+        if not link["up"]:
+            return 0.0
+        loss = self.impairments.get(alias, {}).get("loss_pct", 0)
+        return PORT_PPS[link["mode"]] * (1 - loss / 100)
+
+    def fold(self, alias: str) -> None:
+        """Bank the packets counted so far, before the rate changes."""
+        p = self.ports.get(alias)
+        if p is not None and alias in self.links:
+            now = time.monotonic()
+            p["base"] += (now - p["started"]) * self.pps(alias)
+            p["started"] = now
 
     def capture_start(self, lab: str, node: str, iface: str) -> dict[str, Any]:
         alias = f"ranlab:{lab}/{node}/{iface}"
         if alias not in self.links:
             raise KeyError(f"no port {alias}")
         self.ports[alias] = {"lab": lab, "node": node, "iface": iface,
-                             "started": time.monotonic()}  # fmt: skip
+                             "started": time.monotonic(), "base": 0.0}  # fmt: skip
         return {"name": self.links[alias]["name"], "changed": True}
 
     def capture_window(self, lab: str, node: str, iface: str) -> tuple[dict[str, Any], list[int]]:
@@ -178,12 +209,14 @@ class Fabric:
 
     def delete(self, alias: str) -> dict[str, Any]:
         self.ports.pop(alias, None)
+        self.impairments.pop(alias, None)
         return {"changed": self.links.pop(alias, None) is not None}
 
     def teardown(self, lab: str) -> dict[str, Any]:
         gone = [a for a in self.links if a.startswith(f"ranlab:{lab}/")]
         for a in gone:
             self.ports.pop(a, None)
+            self.impairments.pop(a, None)
         return {"deleted": [self.links.pop(a)["name"] for a in gone]}
 
     def stats(self, lab: str | None) -> list[dict[str, Any]]:
@@ -192,7 +225,7 @@ class Fabric:
             if lab and p["lab"] != lab:
                 continue
             link = self.links[alias]
-            n = int((time.monotonic() - p["started"]) * PORT_PPS[link["mode"]])
+            n = int(p["base"] + (time.monotonic() - p["started"]) * self.pps(alias))
             vlans, ethertypes = split(link, n)
             out.append({"lab": p["lab"], "node": p["node"], "iface": p["iface"],
                         "name": link["name"], "running": True, "error": "", "drops": 0,
@@ -201,8 +234,8 @@ class Fabric:
         return out
 
 
-CHANGES = {"ensure_switch", "ensure_port", "delete_switch", "delete_port", "teardown",
-           "capture_start", "capture_stop"}  # fmt: skip
+CHANGES = {"ensure_switch", "ensure_port", "ensure_impairment", "delete_switch",
+           "delete_port", "teardown", "capture_start", "capture_stop"}  # fmt: skip
 
 
 def handle(fabric: Fabric, req: dict[str, Any]) -> dict[str, Any]:
@@ -224,6 +257,8 @@ def handle(fabric: Fabric, req: dict[str, Any]) -> dict[str, Any]:
             return fabric.ensure_switch(a["lab"], a["switch"])
         if op == "ensure_port":
             return fabric.ensure_port(**a)
+        if op == "ensure_impairment":
+            return fabric.ensure_impairment(**a)
         if op == "delete_switch":
             return fabric.delete(f"ranlab:{a['lab']}/{a['switch']}")
         if op == "delete_port":
