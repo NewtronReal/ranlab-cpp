@@ -185,6 +185,10 @@ class NetdClient:
     def capture_start(self, lab: str, node: str, iface: str) -> dict[str, Any]:
         return self.call("capture_start", lab=lab, node=node, iface=iface)
 
+    def ensure_impairment(self, **args: Any) -> dict[str, Any]:
+        """tc netem on the port (``reconcile.impairment_args``); no settings = none."""
+        return self.call("ensure_impairment", **args)
+
     def capture_stop(self, lab: str, node: str, iface: str) -> dict[str, Any]:
         return self.call("capture_stop", lab=lab, node=node, iface=iface)
 

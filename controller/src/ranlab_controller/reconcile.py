@@ -65,6 +65,7 @@ class Netd(Protocol):
     def ensure_port(self, **args: Any) -> dict[str, Any]: ...
     def teardown(self, lab: str) -> list[str]: ...
     def capture_start(self, lab: str, node: str, iface: str) -> dict[str, Any]: ...
+    def ensure_impairment(self, **args: Any) -> dict[str, Any]: ...
 
 
 # What netd needs: NET_ADMIN to change links, SYS_ADMIN for setns() into a node,
@@ -113,6 +114,23 @@ def port_args(lab: Lab, link: Link, pid: int) -> dict[str, Any]:
         args["vlan"] = link.vlan
     else:
         args["vlans"] = list(link.vlans or [])
+    return args
+
+
+def impairment_args(lab: Lab, link: Link) -> dict[str, Any]:
+    """The ensure_impairment request for one link: the lab's impairment for that
+    port, or none (which makes netd remove any). Zero settings are left out."""
+    args: dict[str, Any] = {"lab": lab.name, "node": link.node, "iface": link.iface}
+    imp = next((i for i in lab.impairments if i.node == link.node and i.iface == link.iface), None)
+    if imp is not None:
+        for key, value in (
+            ("delay_us", imp.delay_us),
+            ("jitter_us", imp.jitter_us),
+            ("loss_pct", imp.loss_pct),
+            ("rate_mbit", imp.rate_mbit),
+        ):
+            if value:
+                args[key] = value
     return args
 
 
@@ -195,6 +213,9 @@ def up(
         r = netd.ensure_port(**port_args(lab, link, pids[link.node]))
         if r["changed"]:
             report.changed.append(f"port {link.id} ({r['name']})")
+        # Always asked, so an impairment removed from the lab file is removed here.
+        if netd.ensure_impairment(**impairment_args(lab, link))["changed"]:
+            report.changed.append(f"impairment {link.id}")
         # Every port is captured (counters now, pcap rings later). Not a lab
         # change: a restarted capture worker doesn't make `up` report "changed".
         netd.capture_start(lab.name, link.node, link.iface)

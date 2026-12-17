@@ -47,6 +47,7 @@ class FakeNetd:
     def __init__(self, fail_hello: bool = False, caps: bool = True) -> None:
         self.requests: list[dict] = []
         self.existing: set[str] = set()
+        self.impairments: dict[str, dict] = {}
         self.fail_hello = fail_hello
         self.caps = caps
 
@@ -81,6 +82,14 @@ class FakeNetd:
     def capture_start(self, lab, node, iface):
         self._record("capture_start", lab=lab, node=node, iface=iface)
         return {"name": "rl-x", "changed": True}
+
+    def ensure_impairment(self, **args):
+        self._record("ensure_impairment", **args)
+        key = f"imp/{args['node']}/{args['iface']}"
+        settings = {k: v for k, v in args.items() if k not in ("lab", "node", "iface")}
+        changed = self.impairments.get(key, {}) != settings
+        self.impairments[key] = settings
+        return {"name": "rl-x", "changed": changed}
 
     def teardown(self, lab):
         self._record("teardown", lab=lab)
@@ -139,7 +148,16 @@ def test_up_order_hello_containers_switches_ports(two_node):
     assert rt.calls == ["network two-node-vlan", "node a", "node b", "node c"]
     ops = [r["op"] for r in nd.requests]
     # Each port is captured as soon as it exists.
-    assert ops == ["hello", "ensure_switch"] + ["ensure_port", "capture_start"] * 3
+    assert (
+        ops
+        == ["hello", "ensure_switch"]
+        + [
+            "ensure_port",
+            "ensure_impairment",
+            "capture_start",
+        ]
+        * 3
+    )
     ports = [r["args"] for r in nd.requests if r["op"] == "ensure_port"]
     captured = [r["args"] for r in nd.requests if r["op"] == "capture_start"]
     assert [(p["node"], p["iface"]) for p in ports] == [(c["node"], c["iface"]) for c in captured]
@@ -273,3 +291,33 @@ def test_static_elf_detection():
         assert is_static_elf(static) is True
     not_elf = ROOT / "README.md"
     assert is_static_elf(not_elf) is False
+
+
+def test_impairments_are_applied_and_removed_with_the_lab_file(trunk_lab):
+    """fh-smoke impairs ru1:fh0 (50 µs ± 5 µs; zero loss is left out). Every
+    other port is asked for *no* impairment, so one removed from the file is
+    removed from the port on the next up."""
+    from ranlab_controller.lab.models import Impairment
+
+    fh = load(ROOT / "examples/labs/fh-smoke.json")
+    ru = next(li for li in fh.links if li.id == "ru1:fh0")
+    du = next(li for li in fh.links if li.id == "du1:fh0")
+    assert reconcile.impairment_args(fh, ru) == {
+        "lab": "fh-smoke", "node": "ru1", "iface": "fh0", "delay_us": 50, "jitter_us": 5,
+    }  # fmt: skip
+    assert reconcile.impairment_args(fh, du) == {"lab": "fh-smoke", "node": "du1", "iface": "fh0"}
+
+    lab = trunk_lab.model_copy(
+        update={"impairments": [Impairment(node="ru", iface="fh0", delay_us=50, loss_pct=0.5)]}
+    )
+    nd, rt = FakeNetd(), FakeRuntime()
+    report = reconcile.up(lab, rt, nd)
+    assert "impairment ru:fh0" in report.changed
+    assert nd.impairments["imp/ru/fh0"] == {"delay_us": 50, "loss_pct": 0.5}
+    assert nd.impairments["imp/du/fh0"] == {}
+    report = reconcile.up(lab, rt, nd)  # unchanged: nothing to do
+    assert not [c for c in report.changed if c.startswith("impairment")]
+
+    report = reconcile.up(trunk_lab, rt, nd)  # the same lab without its impairment
+    assert [c for c in report.changed if c.startswith("impairment")] == ["impairment ru:fh0"]
+    assert nd.impairments["imp/ru/fh0"] == {}
