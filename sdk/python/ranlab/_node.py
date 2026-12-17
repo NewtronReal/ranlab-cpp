@@ -100,6 +100,26 @@ class _Log:
 UI_HINTS = ("table", "kv", "timeseries", "json", "log")
 
 
+class Event:
+    """An event routed to this node (the controller's event envelope)."""
+
+    __slots__ = ("data", "lab", "node", "route", "seq", "topic", "ts")
+
+    def __init__(self, route: str, e: Message) -> None:
+        self.route = route
+        self.seq: int = int(e.get("seq", 0))
+        self.ts: str = str(e.get("ts", ""))
+        self.topic: str = str(e.get("topic", ""))
+        self.lab: str | None = e.get("lab")
+        self.node: str | None = e.get("node")
+        self.data: Message = e.get("data") or {}
+
+    def __repr__(self) -> str:
+        return (
+            f"Event(seq={self.seq}, topic={self.topic!r}, node={self.node!r}, data={self.data!r})"
+        )
+
+
 class _Registration:
     def __init__(self, kind: str, name: str, fn: Callable[..., Any], meta: Message) -> None:
         self.kind, self.name, self.fn, self.meta = kind, name, fn, meta
@@ -138,7 +158,17 @@ class Node:
         self._invokes: deque[Message] = deque()
         self._invoke_cond = threading.Condition()
         self._worker: threading.Thread | None = None
-        self._handlers: dict[str, Callable[[Message], None]] = {"invoke": self._on_invoke}
+        self._handlers: dict[str, Callable[[Message], None]] = {
+            "invoke": self._on_invoke,
+            "deliver": self._on_deliver,
+        }
+        self.routes: list[Message] = []  # routes to this node, from hello_reply
+        self._listeners: list[tuple[str | None, Callable[[Event], Any]]] = []
+        self._deliveries: deque[Event] = deque(maxlen=10_000)
+        self._delivery_cond = threading.Condition()
+        self._delivery_thread: threading.Thread | None = None
+        self._ack_wanted = 0  # highest seq handled
+        self._ack_sent = 0
         self._sender: threading.Thread | None = None
         if self.enabled:
             self._sender = threading.Thread(target=self._run, name="ranlab-sdk", daemon=True)
@@ -239,6 +269,62 @@ class Node:
 
         return decorate
 
+    def on_event(
+        self, topic: str | None = None
+    ) -> Callable[[Callable[[Event], Any]], Callable[[Event], Any]]:
+        """Receives events that the lab routes to this node (``lab.json``
+        ``streams[]``), optionally only one topic::
+
+            @node.on_event("node.log")
+            def on_log(ev):
+                print(ev.node, ev.data["level"], ev.data["message"])
+
+        Handlers run in delivery order on the SDK's event thread. After a handler
+        returns, the event is acknowledged, so after a restart delivery resumes
+        after it. An exception in a handler is printed and the event still counts
+        as handled.
+        """
+
+        def decorate(fn: Callable[[Event], Any]) -> Callable[[Event], Any]:
+            self._listeners.append((topic, fn))
+            return fn
+
+        return decorate
+
+    def _on_deliver(self, msg: Message) -> None:
+        """Reader thread: queue the event for the event thread and keep reading."""
+        ev = msg.get("event")
+        if not isinstance(ev, dict):
+            return
+        with self._delivery_cond:
+            self._deliveries.append(Event(str(msg.get("route", "")), ev))
+            if self._delivery_thread is None:
+                self._delivery_thread = threading.Thread(
+                    target=self._deliver_loop, name="ranlab-sdk-events", daemon=True
+                )
+                self._delivery_thread.start()
+            self._delivery_cond.notify()
+
+    def _deliver_loop(self) -> None:
+        while True:
+            with self._delivery_cond:
+                while not self._deliveries and not self._closing:
+                    self._delivery_cond.wait(0.5)
+                if self._closing and not self._deliveries:
+                    return
+                ev = self._deliveries.popleft()
+            for topic, fn in list(self._listeners):
+                if topic is None or topic == ev.topic:
+                    try:
+                        fn(ev)
+                    except Exception as e:  # a bad handler must not stop deliveries
+                        print(
+                            f"ranlab: on_event handler {fn.__name__} raised {e!r}", file=sys.stderr
+                        )
+            with self._cond:
+                self._ack_wanted = max(self._ack_wanted, ev.seq)
+                self._cond.notify()
+
     def _register_message(self) -> Message:
         regs = list(self._registry.values())
         return {
@@ -299,7 +385,9 @@ class Node:
             return True
         deadline = time.monotonic() + timeout
         with self._cond:
-            while self._queue or self._urgent or self._inflight:
+            while (
+                self._queue or self._urgent or self._inflight or self._ack_wanted > self._ack_sent
+            ):
                 left = deadline - time.monotonic()
                 if left <= 0:
                     return False
@@ -315,6 +403,8 @@ class Node:
             self._cond.notify_all()
         with self._invoke_cond:
             self._invoke_cond.notify_all()
+        with self._delivery_cond:
+            self._delivery_cond.notify_all()
         sock = self._sock
         if sock is not None:
             with contextlib.suppress(OSError):
@@ -398,6 +488,7 @@ class Node:
             sock.close()
             raise
         self.lab, self.name = reply.get("lab"), reply.get("node")
+        self.routes = list(reply.get("routes") or [])
         level = reply.get("logLevel")
         if level in _RANK:
             self.log_level = level
@@ -419,6 +510,7 @@ class Node:
                 while (
                     not self._queue
                     and not self._urgent
+                    and self._ack_wanted <= self._ack_sent
                     and not self._closing
                     and self._sock is sock
                 ):
@@ -432,6 +524,9 @@ class Node:
                     return
                 urgent = list(self._urgent)
                 self._urgent.clear()
+                if self._ack_wanted > self._ack_sent:  # many handled events, one ack
+                    urgent.append({"type": "ack", "seq": self._ack_wanted})
+                    self._ack_sent = self._ack_wanted
                 batch = urgent + list(self._queue)
                 self._queue.clear()
                 self._inflight = len(batch)
