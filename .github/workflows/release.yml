@@ -1,0 +1,87 @@
+# Release: on a version tag (v1.2.3, or v1.2.3-rc.1 for a pre-release), check the
+# tag against the source, build both images for amd64 and arm64, push them to
+# GHCR, and publish a GitHub release with the compose files attached.
+#
+#   git tag -s v0.5.0 -m "ranlab 0.5.0" && git push origin v0.5.0
+name: release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: tag matches the source
+    runs-on: ubuntu-24.04
+    outputs:
+      owner: ${{ steps.owner.outputs.owner }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -I scripts/check-version.py "$GITHUB_REF_NAME"
+      - id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      # Image names must be lowercase; GitHub owners needn't be.
+      - id: owner
+        run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+  images:
+    name: image ${{ matrix.image }}
+    needs: check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        image: [api, netd]
+    steps:
+      - uses: actions/checkout@v4
+      # QEMU runs the arm64 build steps on the amd64 runner (slow, but one runner).
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ needs.check.outputs.owner }}/ranlab-${{ matrix.image }}
+          # 1.2.3 and 1.2 always; latest only for a final release, not an -rc.
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/${{ matrix.image }}.Dockerfile
+          platforms: linux/amd64,linux/arm64
+          build-args: RANLAB_VERSION=${{ needs.check.outputs.version }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  release:
+    name: GitHub release
+    needs: [check, images]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=()
+          case "$GITHUB_REF_NAME" in *-*) pre=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${pre[@]}" \
+            --title "ranlab ${{ needs.check.outputs.version }}" compose.yaml compose.dry.yaml
