@@ -4,7 +4,11 @@
 
 An open-source lab for O-RAN node development. You describe nodes (O-RU, O-DU, PTP grandmaster, orchestrators, custom nodes) as packages, wire them onto VLAN-tagged switch ports, and watch each node's status, hook events and network traffic live.
 
-**Status:** design stage. This README is the build spec. Start at [Phase 0](#roadmap).
+![The fh-smoke demo lab: topology with live rates, the PTP grandmaster, the O-DU locked to it, per-port traffic, packages](docs/media/demo.gif)
+
+*The demo lab (`examples/labs/fh-smoke.json`) in the UI. Recorded with `scripts/demo-capture.sh` on the root-free dry fabric, so the traffic is synthetic and the O-RU reports its fronthaul interface missing.*
+
+**Status:** 0.5.0. The build plan is complete: run it with [Docker Compose](#run-it-with-docker-compose). See [CHANGELOG.md](CHANGELOG.md) for the release notes and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it is built. [docs/phases/](docs/phases/README.md) explains, phase by phase, what was built, what broke, and how to debug it. This README remains the spec.
 
 ---
 
