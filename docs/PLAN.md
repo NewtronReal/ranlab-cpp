@@ -38,7 +38,7 @@ Added on request: tshark deep decode (P23b), node-to-node stream routes (P21b, s
 | 2 ✅ | `scripts/preflight.sh` | Kernel modules, namespaces, `vlan_filtering`, netem, `trap`, user namespaces | All checks PASS without root; nothing `rl*` left behind |
 | 3 ✅ | `schema/*.schema.json`, example labs, fixtures, `scripts/validate-schemas.py` | JSON Schema, contracts-first design | 27 files validate as expected |
 | 4 ✅ | Python lab loader + `ranlab validate` (`controller/`) | Pydantic models, jsonschema registries, semantic checks, pytest parametrize | 39 tests green; same verdicts as the Go prototype |
-| 4b | C++ skeleton: `netd/` with CMake, `ranlab-netd --version`, GoogleTest, `clang-format` | CMake targets, out-of-source builds, warnings as errors, `ctest` | `make all` builds and tests C++ too |
+| 4b ✅ | C++ skeleton: `netd/` with CMake, `ranlab-netd --version`, GoogleTest, `clang-format` | CMake targets, out-of-source builds, warnings as errors, `ctest` | `make all` builds and tests C++ too |
 | 5 | CI: GitHub Actions running ruff, pytest, schema check, CMake build + ctest (GCC and Clang) | CI pipelines, matrices, caching, branch protection | Green check on a PR |
 
 ### Track B · Fabric (README Phase 1)
