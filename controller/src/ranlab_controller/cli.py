@@ -41,6 +41,11 @@ def _parser() -> argparse.ArgumentParser:
     srv = sub.add_parser("serve", help="run ranlab-api")
     srv.add_argument("--host", default="127.0.0.1", help="address to bind (default 127.0.0.1)")
     srv.add_argument("--port", type=int, default=8080)
+    srv.add_argument(
+        "--db",
+        metavar="PATH",
+        help="SQLite file (default $RANLAB_DB or ~/.local/state/ranlab/ranlab.db)",
+    )
     for sp in (u, d, srv):
         sp.add_argument(
             "--netd-socket",
@@ -65,7 +70,7 @@ def run(argv: list[str], stdout: TextIO, stderr: TextIO) -> int:
         print(f"ranlab {__version__}", file=stdout)
         return EXIT_OK
     if args.command == "serve":
-        return _serve(args.host, args.port, args.netd_socket, stderr)
+        return _serve(args.host, args.port, args.netd_socket, args.db, stderr)
     api = getattr(args, "api", None) or os.environ.get("RANLAB_API")
     if args.command == "up":
         if api:
@@ -160,7 +165,7 @@ def _down(target: str, socket: str | None, stdout: TextIO, stderr: TextIO) -> in
     return EXIT_OK
 
 
-def _serve(host: str, port: int, socket: str | None, stderr: TextIO) -> int:
+def _serve(host: str, port: int, socket: str | None, db: str | None, stderr: TextIO) -> int:
     import uvicorn
 
     from .api.main import build_app
@@ -175,7 +180,7 @@ def _serve(host: str, port: int, socket: str | None, stderr: TextIO) -> int:
             "can start containers on this machine",
             file=stderr,
         )
-    uvicorn.run(build_app(socket), host=host, port=port)
+    uvicorn.run(build_app(socket, db), host=host, port=port)
     return EXIT_OK
 
 

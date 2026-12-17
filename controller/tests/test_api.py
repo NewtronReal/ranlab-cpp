@@ -154,6 +154,27 @@ def test_concurrent_operations_on_one_lab_conflict(env):
     assert first["r"].status_code == 200
 
 
+def test_events_endpoint_shows_the_lifecycle():
+    from ranlab_controller.api.events import EventBus
+    from ranlab_controller.store import Database, EventLog
+
+    rt, nd = FakeRuntime(), FakeNetd()
+    b = EventBus(EventLog(Database(":memory:")))
+    client = TestClient(
+        create_app(LabService(MemoryStore(), lambda: rt, nd.session, events=b), bus=b)
+    )
+    create(client)
+    client.post("/api/v1/labs/two-node-vlan/deploy")
+    page = client.get("/api/v1/events", params={"topic": "lab.status"}).json()
+    assert [e["data"]["status"] for e in page["events"]] == ["defined", "deploying", "deployed"]
+    assert page["last_seq"] == 6  # 3 lab.status + 3 node.status
+    later = client.get("/api/v1/events", params={"after": 4}).json()["events"]
+    assert [e["seq"] for e in later] == [5, 6]
+    assert set(later[0]) == {"seq", "ts", "topic", "lab", "node", "data"}
+    assert later[0]["ts"].endswith("Z")
+    assert client.get("/api/v1/events", params={"limit": 0}).status_code == 422
+
+
 def test_health_without_wiring(env):
     client, _, _ = env
     assert client.get("/api/v1/health").json()["status"] == "ok"

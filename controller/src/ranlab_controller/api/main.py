@@ -10,11 +10,13 @@ from .. import __version__
 from ..netd import NetdClient, NetdError, NetdUnavailable
 from ..runtime import DockerRuntime, RuntimeError_
 from ..runtime.init import find_init_binary
+from ..store import Database, EventLog, SqliteLabStore, default_db_path
 from .app import create_app
-from .service import LabService, MemoryStore
+from .events import EventBus
+from .service import LabService
 
 
-def build_app(netd_socket: str | None = None) -> FastAPI:
+def build_app(netd_socket: str | None = None, db_path: str | None = None) -> FastAPI:
     def runtime() -> DockerRuntime:
         return DockerRuntime()
 
@@ -38,5 +40,9 @@ def build_app(netd_socket: str | None = None) -> FastAPI:
             out["status"] = "degraded"
         return out
 
-    service = LabService(MemoryStore(), runtime, netd, find_init_binary())
-    return create_app(service, health=health)
+    db = Database(db_path or default_db_path())
+    bus = EventBus(EventLog(db))
+    service = LabService(SqliteLabStore(db), runtime, netd, find_init_binary(), events=bus)
+    for name in service.recover():
+        print(f"ranlab-api: lab {name!r} was interrupted by a restart; marked failed")
+    return create_app(service, health=health, bus=bus)

@@ -98,6 +98,22 @@ class Topology(BaseModel):
     warnings: list[str] = Field(description="parts that could not be observed, and why")
 
 
+class EventModel(BaseModel):
+    """The event envelope (README, "Event envelope")."""
+
+    seq: int = Field(description="increases by one per event; resume after the last one seen")
+    ts: str = Field(description="ISO 8601 UTC, milliseconds")
+    topic: str
+    lab: str | None
+    node: str | None
+    data: dict[str, Any]
+
+
+class EventPage(BaseModel):
+    events: list[EventModel]
+    last_seq: int = Field(description="the newest seq that exists, for polling")
+
+
 class Health(BaseModel):
     status: str = Field(description="ok, or degraded when Docker or netd is unreachable")
     version: str

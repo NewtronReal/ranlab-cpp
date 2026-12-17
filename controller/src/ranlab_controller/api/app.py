@@ -8,9 +8,9 @@ the event loop.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, Path, Request, Response
+from fastapi import FastAPI, Path, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
@@ -20,10 +20,13 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from .. import __version__
 from ..lab import LabFileError, LabValidationError, parse
 from ..lab.models import Lab
+from ..store import Database, EventLog
 from .errors import ApiError, Invalid, PayloadTooLarge, UnsupportedMediaType
+from .events import EventBus
 from .models import (
     DeployResult,
     DestroyResult,
+    EventPage,
     Health,
     LabDetail,
     LabSummary,
@@ -54,12 +57,14 @@ def _summary(s: StoredLab) -> dict[str, Any]:
     }
 
 
-def create_app(service: LabService, health: Any = None) -> FastAPI:
+def create_app(service: LabService, health: Any = None, bus: EventBus | None = None) -> FastAPI:
     app = FastAPI(
         title="ranlab-api",
         version=__version__,
         description="Control plane for ranlab, an O-RAN node lab.",
     )
+    # Without a bus (some tests, the OpenAPI export) events go to a throwaway log.
+    app.state.bus = bus or EventBus(EventLog(Database(":memory:")))
 
     # -- errors: one shape (problem+json) for everything --------------------------
 
@@ -177,6 +182,18 @@ def create_app(service: LabService, health: Any = None) -> FastAPI:
     async def get_topology(lab: str = LabName) -> dict[str, Any]:
         """The lab as defined, joined with what Docker and netd report now."""
         return await run_in_threadpool(service.topology, lab)
+
+    @app.get("/api/v1/events", response_model=EventPage, tags=["events"])
+    async def list_events(
+        after: Annotated[int, Query(ge=0, description="return events with seq > after")] = 0,
+        lab: Annotated[str | None, Query(pattern=LAB_NAME)] = None,
+        topic: Annotated[list[str] | None, Query(description="repeat for several topics")] = None,
+        limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+    ) -> dict[str, Any]:
+        """Stored events, oldest first. Poll with ``after`` = the last seq you saw."""
+        log: EventLog = app.state.bus.log
+        events = await run_in_threadpool(log.after, after, lab=lab, topics=topic, limit=limit)
+        return {"events": [e.to_dict() for e in events], "last_seq": log.last_seq()}
 
     # -- OpenAPI: publish the Lab request schema in components -------------------
 

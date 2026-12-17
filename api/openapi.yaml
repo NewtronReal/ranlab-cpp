@@ -392,6 +392,67 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: Service Unavailable
+  /api/v1/events:
+    get:
+      tags:
+      - events
+      summary: List Events
+      description: Stored events, oldest first. Poll with ``after`` = the last seq you saw.
+      operationId: list_events_api_v1_events_get
+      parameters:
+      - name: after
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          description: return events with seq > after
+          default: 0
+          title: After
+        description: return events with seq > after
+      - name: lab
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            pattern: ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$
+          - type: 'null'
+          title: Lab
+      - name: topic
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: array
+            items:
+              type: string
+          - type: 'null'
+          description: repeat for several topics
+          title: Topic
+        description: repeat for several topics
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 1000
+          minimum: 1
+          default: 100
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPage'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
     ContainerInfo:
@@ -464,6 +525,68 @@ components:
       - containers_removed
       - links_deleted
       title: DestroyResult
+    EventModel:
+      properties:
+        seq:
+          type: integer
+          title: Seq
+          description: increases by one per event; resume after the last one seen
+        ts:
+          type: string
+          title: Ts
+          description: ISO 8601 UTC, milliseconds
+        topic:
+          type: string
+          title: Topic
+        lab:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Lab
+        node:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Node
+        data:
+          additionalProperties: true
+          type: object
+          title: Data
+      type: object
+      required:
+      - seq
+      - ts
+      - topic
+      - lab
+      - node
+      - data
+      title: EventModel
+      description: The event envelope (README, "Event envelope").
+    EventPage:
+      properties:
+        events:
+          items:
+            $ref: '#/components/schemas/EventModel'
+          type: array
+          title: Events
+        last_seq:
+          type: integer
+          title: Last Seq
+          description: the newest seq that exists, for polling
+      type: object
+      required:
+      - events
+      - last_seq
+      title: EventPage
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
     Health:
       properties:
         status:
@@ -771,6 +894,32 @@ components:
       - bridge
       - present
       title: TopologySwitch
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
     Impairment:
       additionalProperties: false
       properties:
