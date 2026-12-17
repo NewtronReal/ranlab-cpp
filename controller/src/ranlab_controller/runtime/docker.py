@@ -25,6 +25,7 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import docker
 import docker.errors
@@ -94,6 +95,7 @@ def container_spec(
     cap_add: tuple[str, ...] = (),
     init_binary: Path | None = None,
     image_command: tuple[str, ...] = (),
+    package: Any = None,
 ) -> ContainerSpec:
     """Decides the container for ``node``. Package nodes arrive in Phase 17.
 
@@ -101,17 +103,26 @@ def container_spec(
     node's lab interfaces before running the node's command (or, when the node
     gives none, ``image_command``: the image's own ENTRYPOINT + CMD).
     """
-    if node.image is None:
-        raise RuntimeError_(f"node {node.name!r}: package nodes are not supported yet; use 'image'")
-    env = {"RANLAB_LAB": lab.name, "RANLAB_NODE": node.name, **node.env}
-    command = tuple(node.command) if node.command is not None else None
+    labels = {LABEL_MANAGED: "true", LABEL_LAB: lab.name, LABEL_NODE: node.name}
+    if package is not None:  # a ResolvedPackage (packages.images)
+        image = package.image
+        command: tuple[str, ...] | None = package.command or None
+        env = {"RANLAB_LAB": lab.name, "RANLAB_NODE": node.name, **package.env, **node.env}
+        cap_add = tuple(sorted(set(cap_add) | set(package.capabilities)))
+        labels["io.ranlab.package"] = package.ref
+    elif node.image is not None:
+        image = node.image
+        command = tuple(node.command) if node.command is not None else None
+        env = {"RANLAB_LAB": lab.name, "RANLAB_NODE": node.name, **node.env}
+    else:
+        raise RuntimeError_(f"node {node.name!r}: package {node.package} was not resolved")
     entrypoint = None
     mounts: tuple[tuple[str, str], ...] = ()
     if init_binary is not None:
         run = command if command is not None else image_command
         if not run:
             raise RuntimeError_(
-                f"node {node.name!r}: no command, and image {node.image} has none either"
+                f"node {node.name!r}: no command, and image {image} has none either"
             )
         ifaces = [link.iface for link in lab.links if link.node == node.name]
         entrypoint = (INIT_CONTAINER_PATH,)
@@ -119,13 +130,11 @@ def container_spec(
         mounts = ((str(init_binary), INIT_CONTAINER_PATH),)
     return ContainerSpec(
         name=container_name(lab.name, node.name),
-        image=node.image,
+        image=image,
         command=command,
         hostname=node.name,
         env=tuple(sorted(env.items())),
-        labels=tuple(
-            sorted({LABEL_MANAGED: "true", LABEL_LAB: lab.name, LABEL_NODE: node.name}.items())
-        ),
+        labels=tuple(sorted(labels.items())),
         network=mgmt_network_name(lab.name),
         cap_add=tuple(sorted(cap_add)),
         entrypoint=entrypoint,

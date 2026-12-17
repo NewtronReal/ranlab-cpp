@@ -46,6 +46,17 @@ def _parser() -> argparse.ArgumentParser:
         metavar="PATH",
         help="SQLite file (default $RANLAB_DB or ~/.local/state/ranlab/ranlab.db)",
     )
+    pkg = sub.add_parser("pkg", help="node packages (.rlpkg)")
+    psub = pkg.add_subparsers(dest="pkg_command", required=True, metavar="ACTION")
+    pb = psub.add_parser("build", help="validate a package directory and zip it")
+    pb.add_argument("dir", metavar="DIR")
+    pb.add_argument("-o", "--output", metavar="FILE", help="default: NAME-VERSION.rlpkg here")
+    pi = psub.add_parser("import", help="check and store a .rlpkg")
+    pi.add_argument("file", metavar="FILE")
+    pl = psub.add_parser("list", help="list imported packages")
+    for sp in (pi, pl):
+        sp.add_argument("--db", metavar="PATH", help="SQLite file (default $RANLAB_DB)")
+        sp.add_argument("--api", metavar="URL", default=None, help="go through ranlab-api at URL")
     for sp in (u, d, srv):
         sp.add_argument(
             "--netd-socket",
@@ -72,6 +83,8 @@ def run(argv: list[str], stdout: TextIO, stderr: TextIO) -> int:
     if args.command == "serve":
         return _serve(args.host, args.port, args.netd_socket, args.db, stderr)
     api = getattr(args, "api", None) or os.environ.get("RANLAB_API")
+    if args.command == "pkg":
+        return _pkg(args, api, stdout, stderr)
     if args.command == "up":
         if api:
             return _up_api(args.file, api, stdout, stderr)
@@ -81,6 +94,86 @@ def run(argv: list[str], stdout: TextIO, stderr: TextIO) -> int:
             return _down_api(args.lab, api, stdout, stderr)
         return _down(args.lab, args.netd_socket, stdout, stderr)
     return _validate(args.files, stdout, stderr)
+
+
+def _package_errors() -> tuple[type[Exception], ...]:
+    from .packages import PackageError
+    from .packages.images import ImageBuildError
+    from .packages.store import PackageConflict, PackageNotFound
+
+    return (PackageError, ImageBuildError, PackageConflict, PackageNotFound)
+
+
+def _local_packages(db: str | None):  # -> PackageStore
+    from pathlib import Path
+
+    from .packages.store import PackageStore, default_package_dir
+    from .store import Database, default_db_path
+
+    path = Path(db) if db else default_db_path()
+    return PackageStore(Database(path), default_package_dir(path))
+
+
+def _pkg(args: argparse.Namespace, api: str | None, stdout: TextIO, stderr: TextIO) -> int:
+    from pathlib import Path
+
+    from .packages import PackageError
+    from .packages.build import build_package
+
+    try:
+        if args.pkg_command == "build":
+            data, m, archive = build_package(Path(args.dir))
+            out = Path(args.output or f"{m.name}-{m.version}.rlpkg")
+            out.write_bytes(data)
+            print(
+                f"{out}  {m.ref}  {len(archive.files)} files  sha256:{archive.sha256}", file=stdout
+            )
+            return EXIT_OK
+        if api:
+            from .api.client import ApiClient, ApiProblem
+
+            client = ApiClient(api)
+            try:
+                if args.pkg_command == "import":
+                    r = client.request(
+                        "POST",
+                        "/api/v1/packages",
+                        Path(args.file).read_bytes(),
+                        content_type="application/zip",
+                    )
+                    print(f"{r['ref']}  sha256:{r['sha256']}", file=stdout)
+                else:
+                    for r in client.request("GET", "/api/v1/packages"):
+                        print(
+                            f"{r['ref']:<32} {r['kind']:<12} {r['sha256'][:12]}  {r['imported']}",
+                            file=stdout,
+                        )
+            except ApiProblem as e:
+                print(f"ranlab pkg {args.pkg_command}: {e}", file=stderr)
+                for p in e.body.get("problems") or []:
+                    print(f"      {p.get('message')}", file=stderr)
+                return EXIT_INVALID
+            return EXIT_OK
+        store = _local_packages(args.db)
+        if args.pkg_command == "import":
+            record, created = store.import_bytes(Path(args.file).read_bytes())
+            note = "imported" if created else "already imported"
+            print(f"{record.ref}  sha256:{record.sha256}  ({note})", file=stdout)
+        else:
+            for r in store.list():
+                print(f"{r.ref:<32} {r.kind:<12} {r.sha256[:12]}  {r.imported}", file=stdout)
+        return EXIT_OK
+    except PackageError as e:
+        print(
+            f"FAIL  {getattr(args, 'dir', None) or args.file}: {len(e.problems)} problem(s)",
+            file=stderr,
+        )
+        for p in e.problems:
+            print(f"      {p}", file=stderr)
+        return EXIT_INVALID
+    except (OSError, *_package_errors(), ConnectionError) as e:
+        print(f"ranlab pkg {args.pkg_command}: {e}", file=stderr)
+        return EXIT_INVALID
 
 
 def _load_or_report(f: str, stderr: TextIO):  # -> Lab | None
@@ -113,9 +206,21 @@ def _up(f: str, socket: str | None, use_init: bool, stdout: TextIO, stderr: Text
                 "nodes start without waiting for their interfaces",
                 file=stderr,
             )
+        resolver = None
+        if any(n.package for n in lab.nodes):
+            from .packages.images import PackageResolver
+
+            resolver = PackageResolver(_local_packages(None))
         with NetdClient(socket) as netd:
-            report = reconcile.up(lab, DockerRuntime(), netd, init_binary=init)
-    except (RuntimeError_, NetdError, NetdUnavailable, InitBinaryError) as e:
+            report = reconcile.up(lab, DockerRuntime(), netd, init_binary=init, packages=resolver)
+    except (
+        RuntimeError_,
+        NetdError,
+        NetdUnavailable,
+        InitBinaryError,
+        reconcile.LabError,
+        *_package_errors(),
+    ) as e:
         print(f"ranlab up: {e}", file=stderr)
         return EXIT_INVALID
     for c in report.containers:

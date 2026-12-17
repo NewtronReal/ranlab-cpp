@@ -35,7 +35,7 @@ def test_failed_migration_rolls_back_completely(tmp_path, monkeypatch):
         Database(path)
     monkeypatch.undo()
     db = Database(path)
-    assert db.version == 1  # not bumped
+    assert db.version == len(sqlite.MIGRATIONS)  # not bumped by the failed one
     tables = {r[0] for r in db.conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "extra" not in tables  # the first statement of the bad migration was undone too
 

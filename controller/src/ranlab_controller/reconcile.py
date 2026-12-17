@@ -25,6 +25,10 @@ from .netd import NetdUnavailable
 from .runtime import ContainerSpec, NodeContainer, container_spec
 
 
+class Packages(Protocol):
+    def resolve(self, ref: str) -> Any: ...  # -> packages.images.ResolvedPackage
+
+
 class Runtime(Protocol):
     def ensure_network(self, lab: str) -> None: ...
     def ensure_node(self, spec: ContainerSpec) -> NodeContainer: ...
@@ -87,16 +91,56 @@ def port_args(lab: Lab, link: Link, pid: int) -> dict[str, Any]:
     return args
 
 
-def up(lab: Lab, runtime: Runtime, netd: Netd, init_binary: Path | None = None) -> UpReport:
+class LabError(Exception):
+    """The lab can't be brought up as written (e.g. a link to an undeclared interface)."""
+
+
+def resolve_packages(lab: Lab, packages: Packages | None) -> dict[str, Any]:
+    """Resolves every package node (store, capabilities, image) before anything starts."""
+    resolved: dict[str, Any] = {}
+    for node in lab.nodes:
+        if node.package is None:
+            continue
+        if packages is None:
+            raise LabError(
+                f"node {node.name!r} uses package {node.package}, "
+                "but no package store is configured"
+            )
+        rp = packages.resolve(node.package)
+        for link in lab.links:
+            if link.node == node.name and link.iface not in rp.interfaces:
+                declared = ", ".join(sorted(rp.interfaces)) or "none"
+                raise LabError(
+                    f"link {link.node}.{link.iface}: {node.package} "
+                    f"has no interface {link.iface!r} "
+                    f"(declared: {declared})"
+                )
+        resolved[node.name] = rp
+    return resolved
+
+
+def up(
+    lab: Lab,
+    runtime: Runtime,
+    netd: Netd,
+    init_binary: Path | None = None,
+    packages: Packages | None = None,
+) -> UpReport:
     report = UpReport()
     check_capabilities(netd.hello())
+    resolved = resolve_packages(lab, packages)
     runtime.ensure_network(lab.name)
     pids: dict[str, int] = {}
     for node in lab.nodes:
         image_cmd: tuple[str, ...] = ()
-        if init_binary is not None and node.command is None and node.image is not None:
+        rp = resolved.get(node.name)
+        if init_binary is not None and node.command is None and rp is None and node.image:
             image_cmd = runtime.image_command(node.image)
-        spec = container_spec(lab, node, init_binary=init_binary, image_command=image_cmd)
+        if init_binary is not None and rp is not None and not rp.command:
+            image_cmd = runtime.image_command(rp.image)
+        spec = container_spec(
+            lab, node, init_binary=init_binary, image_command=image_cmd, package=rp
+        )
         c = runtime.ensure_node(spec)
         report.containers.append(c)
         pids[node.name] = c.pid

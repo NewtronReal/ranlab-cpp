@@ -18,6 +18,16 @@ class Problem(BaseModel):
     problems: list[dict[str, Any]] | None = None
 
 
+class PackageInfo(BaseModel):
+    name: str
+    version: str
+    ref: str = Field(description="name@version, as used in a lab's node.package")
+    kind: str
+    sha256: str = Field(description="digest of the .rlpkg file; identifies it exactly")
+    imported: str
+    manifest: dict[str, Any] = Field(description="node.json")
+
+
 class LabSummary(BaseModel):
     name: str
     description: str

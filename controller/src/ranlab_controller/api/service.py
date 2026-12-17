@@ -87,6 +87,7 @@ class LabService:
         netd: NetdFactory,
         init_binary: Path | None = None,
         events: Publisher | None = None,
+        packages: reconcile.Packages | None = None,
     ) -> None:
         # Factories, not instances: creating the app must not need Docker or netd
         # (OpenAPI export, health checks while they are down).
@@ -94,7 +95,9 @@ class LabService:
         self._runtime = runtime
         self._netd = netd
         self._init = init_binary
+        self._packages = packages
         self._events: Publisher = events or _NoEvents()
+        self.events = self._events  # for routes that report events of their own
         self._locks: dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
         self._store_guard = threading.Lock()
@@ -135,7 +138,9 @@ class LabService:
             self._set(stored, LabStatus.DEPLOYING)
             try:
                 with self._netd() as netd:
-                    report = reconcile.up(stored.lab, self._runtime(), netd, self._init)
+                    report = reconcile.up(
+                        stored.lab, self._runtime(), netd, self._init, self._packages
+                    )
             except Exception as e:
                 self._set(stored, LabStatus.FAILED, str(e))
                 raise _translate(e) from e
@@ -266,6 +271,14 @@ class LabService:
 
 def _translate(e: Exception) -> Exception:
     """Maps lower-layer failures to HTTP problems; other exceptions pass unchanged."""
+    from ..packages import PackageError
+    from ..packages.images import ImageBuildError
+    from ..packages.store import PackageNotFound
+
+    if isinstance(e, (reconcile.LabError, PackageNotFound, PackageError)):
+        return Conflict(str(e))
+    if isinstance(e, ImageBuildError):
+        return Upstream(str(e))
     if isinstance(e, NetdUnavailable):
         return Unavailable(str(e))
     if isinstance(e, NetdError):

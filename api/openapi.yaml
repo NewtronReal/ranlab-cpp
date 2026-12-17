@@ -392,6 +392,150 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: Service Unavailable
+  /api/v1/packages:
+    get:
+      tags:
+      - packages
+      summary: List Packages
+      operationId: list_packages_api_v1_packages_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/PackageInfo'
+                type: array
+                title: Response List Packages Api V1 Packages Get
+    post:
+      tags:
+      - packages
+      summary: Import Package
+      description: 'Import a ``.rlpkg``. Re-importing identical bytes is a no-op (200); a
+
+        different package under an existing ``name@version`` is a conflict.'
+      operationId: import_package_api_v1_packages_post
+      requestBody:
+        content:
+          application/zip:
+            schema:
+              type: string
+              format: binary
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackageInfo'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Unprocessable Content
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '502':
+          description: Bad Gateway
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Service Unavailable
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '200':
+          description: already imported (same sha256)
+        '413':
+          description: Content Too Large
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: Unsupported Media Type
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/packages/{ref}:
+    get:
+      tags:
+      - packages
+      summary: Get Package
+      operationId: get_package_api_v1_packages__ref__get
+      parameters:
+      - name: ref
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Ref
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackageInfo'
+        '404':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Not Found
+        '409':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Conflict
+        '422':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Unprocessable Content
+        '502':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Bad Gateway
+        '503':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Service Unavailable
   /api/v1/events:
     get:
       tags:
@@ -713,6 +857,43 @@ components:
       - pid
       - running
       title: NodeContainerState
+    PackageInfo:
+      properties:
+        name:
+          type: string
+          title: Name
+        version:
+          type: string
+          title: Version
+        ref:
+          type: string
+          title: Ref
+          description: name@version, as used in a lab's node.package
+        kind:
+          type: string
+          title: Kind
+        sha256:
+          type: string
+          title: Sha256
+          description: digest of the .rlpkg file; identifies it exactly
+        imported:
+          type: string
+          title: Imported
+        manifest:
+          additionalProperties: true
+          type: object
+          title: Manifest
+          description: node.json
+      type: object
+      required:
+      - name
+      - version
+      - ref
+      - kind
+      - sha256
+      - imported
+      - manifest
+      title: PackageInfo
     Problem:
       properties:
         type:

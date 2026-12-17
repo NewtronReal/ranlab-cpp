@@ -70,7 +70,7 @@ def test_digest_is_stable_and_sensitive():
     assert container_spec(lab, lab.nodes[0], cap_add=("NET_ADMIN",)).digest() != a1.digest()
 
 
-def test_package_nodes_not_supported_yet():
+def test_unresolved_package_node_is_an_error():
     lab = _lab(nodes=[{"name": "ru1", "package": "dummy-oru@0.1.0"}])
-    with pytest.raises(RuntimeError_, match="package nodes"):
+    with pytest.raises(RuntimeError_, match="was not resolved"):
         container_spec(lab, lab.nodes[0])

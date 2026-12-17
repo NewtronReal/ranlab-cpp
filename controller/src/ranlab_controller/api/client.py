@@ -27,10 +27,16 @@ class ApiClient:
         self.base_url = url.rstrip("/")
         self.timeout = timeout  # deploys pull images, which can take minutes
 
-    def request(self, method: str, path: str, body: bytes | None = None) -> Any:
+    def request(
+        self,
+        method: str,
+        path: str,
+        body: bytes | None = None,
+        content_type: str = "application/json",
+    ) -> Any:
         headers = {"Accept": "application/json"}
         if body is not None:
-            headers["Content-Type"] = "application/json"
+            headers["Content-Type"] = content_type
         req = urllib.request.Request(
             self.base_url + path, data=body, method=method, headers=headers
         )

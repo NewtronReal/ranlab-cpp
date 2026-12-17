@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI
 
 from .. import __version__
 from ..netd import NetdClient, NetdError, NetdUnavailable
+from ..packages.images import PackageResolver
+from ..packages.store import PackageStore, default_package_dir
 from ..runtime import DockerRuntime, RuntimeError_
 from ..runtime.init import find_init_binary
 from ..store import Database, EventLog, SqliteLabStore, default_db_path
@@ -40,9 +43,18 @@ def build_app(netd_socket: str | None = None, db_path: str | None = None) -> Fas
             out["status"] = "degraded"
         return out
 
-    db = Database(db_path or default_db_path())
+    path = Path(db_path) if db_path else default_db_path()
+    db = Database(path)
     bus = EventBus(EventLog(db))
-    service = LabService(SqliteLabStore(db), runtime, netd, find_init_binary(), events=bus)
+    packages = PackageStore(db, default_package_dir(path))
+    service = LabService(
+        SqliteLabStore(db),
+        runtime,
+        netd,
+        find_init_binary(),
+        events=bus,
+        packages=PackageResolver(packages),
+    )
     for name in service.recover():
         print(f"ranlab-api: lab {name!r} was interrupted by a restart; marked failed")
-    return create_app(service, health=health, bus=bus)
+    return create_app(service, health=health, bus=bus, packages=packages)

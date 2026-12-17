@@ -20,8 +20,16 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from .. import __version__
 from ..lab import LabFileError, LabValidationError, parse
 from ..lab.models import Lab
+from ..packages import Limits
 from ..store import Database, EventLog
-from .errors import ApiError, Invalid, PayloadTooLarge, UnsupportedMediaType
+from .errors import (
+    ApiError,
+    Conflict,
+    Invalid,
+    NotFound,
+    PayloadTooLarge,
+    UnsupportedMediaType,
+)
 from .events import EventBus
 from .models import (
     DeployResult,
@@ -30,6 +38,7 @@ from .models import (
     Health,
     LabDetail,
     LabSummary,
+    PackageInfo,
     Problem,
     Topology,
 )
@@ -58,7 +67,24 @@ def _summary(s: StoredLab) -> dict[str, Any]:
     }
 
 
-def create_app(service: LabService, health: Any = None, bus: EventBus | None = None) -> FastAPI:
+def _package(r: Any) -> dict[str, Any]:  # PackageRecord
+    return {
+        "name": r.name,
+        "version": r.version,
+        "ref": r.ref,
+        "kind": r.kind,
+        "sha256": r.sha256,
+        "imported": r.imported,
+        "manifest": r.manifest.raw,
+    }
+
+
+def create_app(
+    service: LabService,
+    health: Any = None,
+    bus: EventBus | None = None,
+    packages: Any = None,  # packages.store.PackageStore
+) -> FastAPI:
     app = FastAPI(
         title="ranlab-api",
         version=__version__,
@@ -183,6 +209,77 @@ def create_app(service: LabService, health: Any = None, bus: EventBus | None = N
     async def get_topology(lab: str = LabName) -> dict[str, Any]:
         """The lab as defined, joined with what Docker and netd report now."""
         return await run_in_threadpool(service.topology, lab)
+
+    def _store() -> Any:
+        if packages is None:
+            raise NotFound("this server has no package store")
+        return packages
+
+    @app.get("/api/v1/packages", response_model=list[PackageInfo], tags=["packages"])
+    async def list_packages() -> list[dict[str, Any]]:
+        return [_package(r) for r in await run_in_threadpool(_store().list)]
+
+    @app.post(
+        "/api/v1/packages",
+        response_model=PackageInfo,
+        status_code=201,
+        responses={
+            **ERRORS,
+            200: {"description": "already imported (same sha256)"},
+            413: ERRORS[409],
+            415: ERRORS[409],
+        },
+        tags=["packages"],
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}},
+            }
+        },
+    )
+    async def import_package(request: Request, response: Response) -> dict[str, Any]:
+        """Import a ``.rlpkg``. Re-importing identical bytes is a no-op (200); a
+        different package under an existing ``name@version`` is a conflict."""
+        from ..packages import PackageError
+        from ..packages.store import PackageConflict
+
+        store = _store()
+        ctype = request.headers.get("content-type", "").split(";")[0].strip()
+        if ctype not in ("application/zip", "application/octet-stream"):
+            raise UnsupportedMediaType("send the package as application/zip")
+        limit = Limits().max_zip_bytes
+        body = bytearray()
+        async for chunk in request.stream():  # count while receiving, never trust Content-Length
+            body += chunk
+            if len(body) > limit:
+                raise PayloadTooLarge(f"packages are limited to {limit} bytes")
+        try:
+            record, created = await run_in_threadpool(store.import_bytes, bytes(body))
+        except PackageError as e:
+            raise Invalid(
+                f"the package has {len(e.problems)} problem(s)",
+                problems=[{"path": "", "message": p} for p in e.problems],
+            ) from e
+        except PackageConflict as e:
+            raise Conflict(str(e)) from e
+        response.status_code = 201 if created else 200
+        response.headers["Location"] = f"/api/v1/packages/{record.ref}"
+        if created:
+            service.events.publish(
+                "package.imported", None, None, {"ref": record.ref, "sha256": record.sha256}
+            )
+        return _package(record)
+
+    @app.get(
+        "/api/v1/packages/{ref}", response_model=PackageInfo, responses=ERRORS, tags=["packages"]
+    )
+    async def get_package(ref: str) -> dict[str, Any]:
+        from ..packages.store import PackageNotFound
+
+        try:
+            return _package(await run_in_threadpool(_store().get, ref))
+        except PackageNotFound as e:
+            raise NotFound(str(e)) from e
 
     @app.get("/api/v1/events", response_model=EventPage, tags=["events"])
     async def list_events(

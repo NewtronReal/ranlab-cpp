@@ -46,6 +46,18 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX events_lab_seq ON events (lab, seq);
     """,
+    # 1 -> 2: imported packages (the files live in the package directory, by sha256)
+    """
+    CREATE TABLE packages (
+        name     TEXT NOT NULL,
+        version  TEXT NOT NULL,
+        sha256   TEXT NOT NULL,
+        kind     TEXT NOT NULL,
+        manifest TEXT NOT NULL,            -- node.json as JSON
+        imported TEXT NOT NULL,
+        PRIMARY KEY (name, version)
+    );
+    """,
 ]
 
 
