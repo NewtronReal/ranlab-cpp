@@ -27,6 +27,9 @@ using testutil::FakeNode;
 using testutil::sh;
 
 bool pings(const FakeNode& from, const std::string& ip) {
+    // Clear earlier ARP state: after a blocked ping the entry stays INCOMPLETE and is
+    // retried only once a second, which can outlast a 1 s ping (see Phase 12 guide).
+    from.exec("ip neigh flush to " + ip);
     return from.exec("ping -c1 -W1 " + ip).find("1 received") != std::string::npos;
 }
 

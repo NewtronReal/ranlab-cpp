@@ -85,6 +85,9 @@ step "8. Tests"
 fails=0
 expect() { # expect ok|blocked FROM TO_IP
 	local want=$1 from=$2 to=$3 got
+	# Forget earlier ARP attempts: after a blocked ping the entry stays INCOMPLETE and
+	# is retried once a second, which can outlast this 1 s ping.
+	ip -n "$from" neigh flush to "$to" 2>/dev/null || true
 	if ip netns exec "$from" ping -c1 -W1 "$to" >/dev/null 2>&1; then got=ok; else got=blocked; fi
 	if [[ $got == "$want" ]]; then
 		printf 'PASS  %s -> %-11s %s\n' "$from" "$to" "$got"
