@@ -600,6 +600,169 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
           description: Service Unavailable
+  /api/v1/labs/{lab}/nodes/{node}/ports/{iface}/pcap:
+    get:
+      tags:
+      - ports
+      summary: Port Pcap
+      description: 'The newest traffic of a port (its capture ring, up to 16 MiB) as one pcapng
+
+        file. Opens in Wireshark; VLAN tags are in the frames.'
+      operationId: port_pcap_api_v1_labs__lab__nodes__node__ports__iface__pcap_get
+      parameters:
+      - name: lab
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$
+          description: lab name
+          title: Lab
+        description: lab name
+      - name: node
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$
+          description: node name (unique within its lab)
+          title: Node
+        description: node name (unique within its lab)
+      - name: iface
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$
+          description: interface name inside the node
+          title: Iface
+        description: interface name inside the node
+      responses:
+        '200':
+          description: A pcapng file
+          content:
+            application/x-pcapng: {}
+        '404':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Not Found
+        '409':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Conflict
+        '422':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Unprocessable Content
+        '502':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Bad Gateway
+        '503':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Service Unavailable
+  /api/v1/labs/{lab}/nodes/{node}/ports/{iface}/packets:
+    get:
+      tags:
+      - ports
+      summary: Port Packets
+      description: The newest frames of a port, one summary line each.
+      operationId: port_packets_api_v1_labs__lab__nodes__node__ports__iface__packets_get
+      parameters:
+      - name: lab
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$
+          description: lab name
+          title: Lab
+        description: lab name
+      - name: node
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$
+          description: node name (unique within its lab)
+          title: Node
+        description: node name (unique within its lab)
+      - name: iface
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$
+          description: interface name inside the node
+          title: Iface
+        description: interface name inside the node
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 1000
+          minimum: 1
+          default: 100
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PacketList'
+        '404':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Not Found
+        '409':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Conflict
+        '422':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Unprocessable Content
+        '502':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Bad Gateway
+        '503':
+          content:
+            application/problem+json: {}
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          description: Service Unavailable
   /api/v1/labs/{lab}/nodes/{node}/apis:
     get:
       tags:
@@ -1397,6 +1560,86 @@ components:
       - imported
       - manifest
       title: PackageInfo
+    PacketList:
+      properties:
+        total:
+          type: integer
+          title: Total
+          description: Frames in the capture ring
+        packets:
+          items:
+            $ref: '#/components/schemas/PacketSummary'
+          type: array
+          title: Packets
+          description: The newest `limit` frames, oldest first
+      type: object
+      required:
+      - total
+      - packets
+      title: PacketList
+    PacketSummary:
+      properties:
+        index:
+          type: integer
+          title: Index
+          description: Position in the port's capture ring
+        ts_ns:
+          type: integer
+          title: Ts Ns
+          description: Capture time, nanoseconds since the epoch
+        direction:
+          type: string
+          enum:
+          - from_node
+          - to_node
+          - ''
+          title: Direction
+        length:
+          type: integer
+          title: Length
+          description: Length on the wire, VLAN tags included
+        captured:
+          type: integer
+          title: Captured
+        src:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Src
+        dst:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Dst
+        vlans:
+          items:
+            $ref: '#/components/schemas/Vlan'
+          type: array
+          title: Vlans
+        ethertype:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Ethertype
+        protocol:
+          type: string
+          title: Protocol
+        info:
+          type: string
+          title: Info
+      type: object
+      required:
+      - index
+      - ts_ns
+      - direction
+      - length
+      - captured
+      - vlans
+      - ethertype
+      - protocol
+      - info
+      title: PacketSummary
+      description: One captured frame, decoded lightly (Ethernet, VLAN, ARP, IP, eCPRI, PTP).
     PortStats:
       properties:
         node:
@@ -1677,6 +1920,20 @@ components:
       - msg
       - type
       title: ValidationError
+    Vlan:
+      properties:
+        id:
+          type: integer
+          title: Id
+        pcp:
+          type: integer
+          title: Pcp
+          description: Priority code point (0-7)
+      type: object
+      required:
+      - id
+      - pcp
+      title: Vlan
     Impairment:
       additionalProperties: false
       properties:

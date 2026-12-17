@@ -220,3 +220,50 @@ def test_port_stats_endpoint_and_events():
     # 3 ports published once each, then only a's changed.
     assert [e.node for e in events] == ["a", "b", "c", "a"]
     assert events[-1].data["iface"] == "eth1" and events[-1].data["pps"] == 50.0
+
+
+def test_pcap_download_and_packet_list(env):
+    import os
+
+    from pcapgen import eth, ipv4, packet, section
+    from ranlab_controller.capture import read_packets
+
+    client, _, nd = env
+    create(client)
+    base = "/api/v1/labs/two-node-vlan/nodes/a/ports/eth1"
+    r = client.get(base + "/pcap")
+    assert r.status_code == 409 and "deployed" in r.json()["detail"]
+    client.post("/api/v1/labs/two-node-vlan/deploy")
+    ping = eth(0x0800, ipv4(1, bytes([8, 0]) + b"\0" * 6))
+    seg1 = section("rlaaa") + b"".join(packet(ping, i, 1) for i in range(3))
+    seg2 = section("rlaaa") + packet(eth(0x0806, b"\0" * 28), 9, 2)
+    nd.pcap["ranlab:two-node-vlan/a/eth1"] = [seg1, seg2]
+
+    r = client.get(base + "/pcap")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "application/x-pcapng"
+    assert 'filename="two-node-vlan-a-eth1.pcapng"' in r.headers["content-disposition"]
+    assert r.content == seg1 + seg2  # two sections, one file; nothing past `size`
+    assert len(list(read_packets(r.content))) == 4
+
+    body = client.get(base + "/packets", params={"limit": 2}).json()
+    assert body["total"] == 4
+    assert [p["index"] for p in body["packets"]] == [2, 3]  # the newest, oldest first
+    assert body["packets"][0]["direction"] == "from_node"
+    assert body["packets"][0]["info"] == "10.0.0.1 → 10.0.0.2 echo request"
+    assert body["packets"][1]["direction"] == "to_node"
+    assert body["packets"][1]["protocol"] == "ARP"
+
+    # Every descriptor was closed after use. (The number may already be reused by a
+    # later open, so compare the inode, not just "does fstat fail".)
+    for fd, ino in nd.open_fds:
+        try:
+            still_ours = os.fstat(fd).st_ino == ino
+        except OSError:
+            still_ours = False
+        assert not still_ours, f"fd {fd} leaked"
+
+    assert client.get("/api/v1/labs/two-node-vlan/nodes/a/ports/eth9/pcap").status_code == 404
+    assert client.get(base + "/packets", params={"limit": 0}).status_code == 422
+    nd.pcap["ranlab:two-node-vlan/a/eth1"] = [b"not a pcapng file at all"]
+    assert client.get(base + "/packets").status_code == 502

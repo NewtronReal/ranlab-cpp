@@ -68,6 +68,32 @@ class PortStats(BaseModel):
     drops_per_s: float
 
 
+class Vlan(BaseModel):
+    id: int
+    pcp: int = Field(description="Priority code point (0-7)")
+
+
+class PacketSummary(BaseModel):
+    """One captured frame, decoded lightly (Ethernet, VLAN, ARP, IP, eCPRI, PTP)."""
+
+    index: int = Field(description="Position in the port's capture ring")
+    ts_ns: int = Field(description="Capture time, nanoseconds since the epoch")
+    direction: Literal["from_node", "to_node", ""]
+    length: int = Field(description="Length on the wire, VLAN tags included")
+    captured: int
+    src: str | None = None
+    dst: str | None = None
+    vlans: list[Vlan]
+    ethertype: str | None
+    protocol: str
+    info: str
+
+
+class PacketList(BaseModel):
+    total: int = Field(description="Frames in the capture ring")
+    packets: list[PacketSummary] = Field(description="The newest `limit` frames, oldest first")
+
+
 class CatalogEntry(BaseModel):
     """One way to talk to a node (README, API discovery)."""
 

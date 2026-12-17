@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from contextlib import contextmanager
 from typing import Any
@@ -45,6 +46,8 @@ class FakeNetd:
         self.links: dict[str, dict[str, Any]] = {}
         self.captures: dict[str, dict[str, str]] = {}  # alias -> lab/node/iface
         self.stats: dict[str, dict[str, Any]] = {}  # alias -> counters a test sets
+        self.pcap: dict[str, list[bytes]] = {}  # alias -> ring segments a test sets
+        self.open_fds: list[tuple[int, int]] = []  # (fd, inode) handed out, for leak checks
         self.available = True
         self.fail_ports_with: str | None = None
         self.block: threading.Event | None = None
@@ -97,6 +100,18 @@ class FakeNetd:
             for a, c in self.captures.items()
             if lab is None or c["lab"] == lab
         ]
+
+    def capture_window(self, lab: str, node: str, iface: str) -> list[tuple[int, int]]:
+        alias = f"ranlab:{lab}/{node}/{iface}"
+        if alias not in self.captures:
+            raise NetdError("capture_window", "ENOENT", 2, "port is not captured")
+        out = []
+        for seg in self.pcap.get(alias, []):
+            fd = os.memfd_create("seg")  # a real file, like netd's, with no name
+            os.write(fd, seg + b"partial record")  # bytes past `size` must be ignored
+            self.open_fds.append((fd, os.fstat(fd).st_ino))
+            out.append((fd, len(seg)))
+        return out
 
     def teardown(self, lab: str) -> list[str]:
         for a in [a for a in self.captures if a.startswith(f"ranlab:{lab}/")]:

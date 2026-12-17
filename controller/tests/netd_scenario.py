@@ -11,12 +11,15 @@ usage: netd_scenario.py NETD_BINARY WORKDIR
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 from ranlab_controller import reconcile
+from ranlab_controller.capture import read_packets, summarize
 from ranlab_controller.lab import parse
 from ranlab_controller.netd import NetdClient, NetdError
 from ranlab_controller.runtime import NodeContainer
@@ -140,16 +143,30 @@ def main() -> None:
             check(all(p["running"] for p in before.values()), "every capture is running")
             for _ in range(3):
                 ping("d", "10.0.200.3")  # tagged 200 on d's trunk, untagged on c's port
+
+            def n(port: dict, *path: str) -> int:
+                for key in path:
+                    port = port.get(key, {})
+                return port.get("packets", 0)  # type: ignore[return-value]
+
+            def settled(st: dict[str, dict]) -> bool:
+                # Every condition checked below. Each port has its own worker and ring
+                # and hands over a block within 100 ms, so wait for all of them, not
+                # for one port as a proxy for the others.
+                c, d = st["c:eth1"], st["d:fh0"]
+                return (
+                    c["packets"] >= before["c:eth1"]["packets"] + 6
+                    and n(c, "to_node") >= 3
+                    and n(c, "from_node") >= 3
+                    and n(d, "vlans", "200") >= 6
+                    and n(c, "ethertypes", "0x0800") >= 6
+                )
+
             deadline = time.monotonic() + 3
-            while time.monotonic() < deadline:
-                after = stats()
-                # Each port has its own worker and ring, handing over a block within
-                # 100 ms: wait for *every* port the check looks at, not just one.
-                c_moved = after["c:eth1"]["packets"] >= before["c:eth1"]["packets"] + 6
-                d_vlan200 = after["d:fh0"]["vlans"].get("200", {}).get("packets", 0)
-                if c_moved and d_vlan200 >= 6:
-                    break
+            after = stats()
+            while not settled(after) and time.monotonic() < deadline:
                 time.sleep(0.1)
+                after = stats()
             c_, d_ = after["c:eth1"], after["d:fh0"]
             check(c_["packets"] >= before["c:eth1"]["packets"] + 6, f"c's counters move {c_}")
             check(
@@ -162,9 +179,42 @@ def main() -> None:
             )
             check(
                 "200" not in c_["vlans"] and c_["ethertypes"]["0x0800"]["packets"] >= 6,
-                "c's access port sees the same frames untagged, as IPv4",
+                f"c's access port sees the same frames untagged, as IPv4 {c_['ethertypes']}",
             )
             check("200" not in after["a:eth1"]["vlans"], "a's port never carries VLAN 200")
+
+            # Phase 23 gate: d's pcapng ring, fetched as real file descriptors over the
+            # socket, holds the pings with their VLAN tags put back, and tshark reads it.
+            check(
+                after["d:fh0"]["pcap"]["bytes"] > 0, f"d has a pcap ring {after['d:fh0']['pcap']}"
+            )
+            pieces = nd.capture_window("scenario", "d", "fh0")
+            try:
+                ring = b"".join(os.pread(fd, size, 0) for fd, size in pieces)
+            finally:
+                for fd, _ in pieces:
+                    os.close(fd)
+            sums = [summarize(p.data) for p in read_packets(ring)]
+            check(
+                any(
+                    s["protocol"] == "ICMP" and [v["id"] for v in s["vlans"]] == [200] for s in sums
+                ),
+                f"ICMP on VLAN 200 in d's ring ({len(sums)} frames)",
+            )
+            if shutil.which("tshark"):
+                pcap = work / "d-fh0.pcapng"
+                pcap.write_bytes(ring)
+                t = subprocess.run(
+                    ["tshark", "-r", str(pcap), "-Y", "vlan.id == 200 && icmp",
+                     "-T", "fields", "-e", "frame.number"],
+                    capture_output=True, text=True, timeout=60,
+                )  # fmt: skip
+                check(
+                    t.returncode == 0 and len(t.stdout.split()) >= 6,
+                    f"tshark finds the VLAN 200 pings ({t.stdout.split()} {t.stderr[-200:]})",
+                )
+            else:
+                print("SKIP  tshark not installed")
 
             # Drift: someone moves c onto VLAN 100 by hand; up must put it back.
             c_port = next(
@@ -205,6 +255,8 @@ def main() -> None:
             check(down.containers_removed == 4, "down removed 4 nodes")
             check(nd.list("scenario") == [], f"nothing left ({down.links_deleted})")
             check(nd.capture_stats("scenario") == [], "down stopped the captures")
+            leftovers = sorted(p.name for p in (work / "capture").iterdir())
+            check(leftovers == [], f"down removed the pcap rings {leftovers}")
     finally:
         rt.remove_lab("scenario")
         netd.terminate()

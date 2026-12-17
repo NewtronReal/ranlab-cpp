@@ -115,6 +115,24 @@ class LabService:
             raise NotFound(f"no lab named {name!r}")
         return stored
 
+    def port_capture(self, lab: str, node: str, iface: str) -> list[tuple[int, int]]:
+        """The port's pcapng ring from netd: (descriptor, bytes) per segment, oldest
+        first. The caller closes the descriptors."""
+        stored = self.get(lab)
+        if not any(link.node == node and link.iface == iface for link in stored.lab.links):
+            raise NotFound(f"lab {lab!r} has no port {node}:{iface}")
+        try:
+            with self._netd() as netd:
+                return netd.capture_window(lab, node, iface)
+        except NetdError as e:
+            if e.code == "ENOENT":
+                raise Conflict(
+                    f"port {node}:{iface} is not being captured; is {lab!r} deployed?"
+                ) from e
+            raise _translate(e) from e
+        except NetdUnavailable as e:
+            raise _translate(e) from e
+
     def create(self, lab: Lab) -> StoredLab:
         with self._store_guard:
             if self._store.get(lab.name) is not None:

@@ -407,7 +407,8 @@ Only declared ports are probed. Never port-scan.
 | `GET /api/v1/labs/{lab}/nodes/{node}/apis` | The node's API catalog |
 | `POST /api/v1/labs/{lab}/nodes/{node}/invoke` | Call an inspector or action |
 | `GET /api/v1/labs/{lab}/ports` | Per-port traffic counters and rates (live: `port.stats`) |
-| `GET /api/v1/ports/{port}/pcap` | Download a capture window |
+| `GET /api/v1/labs/{lab}/nodes/{node}/ports/{iface}/pcap` | Download the port's capture ring (pcapng) |
+| `GET /api/v1/labs/{lab}/nodes/{node}/ports/{iface}/packets` | The newest frames, one decoded summary each |
 | `GET /api/v1/ws` | Event stream |
 | `GET /api/v1/labs/{lab}/streams` | Stream routes and their counters |
 | `GET /api/v1/streams?lab=&route=` | One stream route as Server-Sent Events |

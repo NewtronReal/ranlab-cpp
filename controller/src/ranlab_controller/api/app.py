@@ -8,12 +8,15 @@ the event loop.
 
 from __future__ import annotations
 
+import os
+from collections import deque
+from collections.abc import Iterator
 from typing import Annotated, Any
 
 from fastapi import FastAPI, Header, Path, Query, Request, Response, WebSocket
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -45,6 +48,7 @@ from .models import (
     LabDetail,
     LabSummary,
     PackageInfo,
+    PacketList,
     PortStats,
     Problem,
     Topology,
@@ -54,6 +58,7 @@ from .stream import sse_route, stream_events
 
 MAX_BODY = 1 << 20
 LAB_NAME = r"^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$"
+IFACE_NAME = r"^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$"  # as in the lab schema
 PROBLEM = "application/problem+json"
 ERRORS: dict[int | str, dict[str, Any]] = {
     code: {"model": Problem, "content": {PROBLEM: {}}} for code in (404, 409, 422, 502, 503)
@@ -61,6 +66,57 @@ ERRORS: dict[int | str, dict[str, Any]] = {
 
 LabName = Path(pattern=LAB_NAME, description="lab name")
 NodeName = Path(pattern=LAB_NAME, description="node name (unique within its lab)")
+IfaceName = Path(pattern=IFACE_NAME, description="interface name inside the node")
+
+
+PCAPNG = "application/x-pcapng"
+CHUNK = 1 << 20
+
+
+def _read_pieces(pieces: list[tuple[int, int]]) -> Iterator[bytes]:
+    """Streams each segment's complete bytes, then closes the descriptors. pread():
+    an offset per call, so no shared file position to get wrong."""
+    try:
+        for fd, size in pieces:
+            off = 0
+            while off < size:
+                chunk = os.pread(fd, min(CHUNK, size - off), off)
+                if not chunk:
+                    break
+                off += len(chunk)
+                yield chunk
+    finally:
+        for fd, _ in pieces:
+            os.close(fd)
+
+
+def _packet_list(pieces: list[tuple[int, int]], limit: int) -> dict[str, Any]:
+    from ..capture import PcapngError, read_packets, summarize
+
+    data = b"".join(_read_pieces(pieces))
+    newest: deque[tuple[int, Any]] = deque(maxlen=limit)
+    total = 0
+    try:
+        for i, pkt in enumerate(read_packets(data)):
+            newest.append((i, pkt))
+            total += 1
+    except PcapngError as e:
+        raise Upstream(f"capture ring is unreadable: {e}") from e
+    direction = {"in": "from_node", "out": "to_node"}  # as the host end saw it
+    return {
+        "total": total,
+        "packets": [
+            {
+                "index": i,
+                "ts_ns": p.ts_ns,
+                "direction": direction.get(p.direction, ""),
+                "length": p.length,
+                "captured": len(p.data),
+                **summarize(p.data),
+            }
+            for i, p in newest
+        ],
+    }
 
 
 def _summary(s: StoredLab) -> dict[str, Any]:
@@ -309,6 +365,40 @@ def create_app(
         rates over the last second. Live updates arrive as `port.stats` events."""
         service.get(lab)  # NotFound for an unknown lab
         return ports.latest(lab) if ports is not None else []
+
+    @app.get(
+        "/api/v1/labs/{lab}/nodes/{node}/ports/{iface}/pcap",
+        response_class=StreamingResponse,
+        responses={200: {"content": {PCAPNG: {}}, "description": "A pcapng file"}, **ERRORS},
+        tags=["ports"],
+    )
+    async def port_pcap(
+        lab: str = LabName, node: str = NodeName, iface: str = IfaceName
+    ) -> StreamingResponse:
+        """The newest traffic of a port (its capture ring, up to 16 MiB) as one pcapng
+        file. Opens in Wireshark; VLAN tags are in the frames."""
+        pieces = await run_in_threadpool(service.port_capture, lab, node, iface)
+        return StreamingResponse(
+            _read_pieces(pieces),
+            media_type=PCAPNG,
+            headers={"Content-Disposition": f'attachment; filename="{lab}-{node}-{iface}.pcapng"'},
+        )
+
+    @app.get(
+        "/api/v1/labs/{lab}/nodes/{node}/ports/{iface}/packets",
+        response_model=PacketList,
+        responses=ERRORS,
+        tags=["ports"],
+    )
+    async def port_packets(
+        lab: str = LabName,
+        node: str = NodeName,
+        iface: str = IfaceName,
+        limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+    ) -> dict[str, Any]:
+        """The newest frames of a port, one summary line each."""
+        pieces = await run_in_threadpool(service.port_capture, lab, node, iface)
+        return await run_in_threadpool(_packet_list, pieces, limit)
 
     @app.get(
         "/api/v1/labs/{lab}/nodes/{node}/apis",
