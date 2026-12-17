@@ -59,10 +59,14 @@ add_library(netd_core STATIC
   src/netfab/inventory.cpp
   src/netlink/attr.cpp
   src/ipc/frame.cpp
+  src/capture/counters.cpp
+  src/capture/worker.cpp
   src/server/handlers.cpp
   src/server/server.cpp)
 target_include_directories(netd_core PUBLIC src ${CMAKE_CURRENT_BINARY_DIR}/generated)
-target_link_libraries(netd_core PUBLIC nlohmann_json::nlohmann_json PRIVATE ranlab_warnings)
+find_package(Threads REQUIRED)  # capture workers are threads
+target_link_libraries(netd_core PUBLIC nlohmann_json::nlohmann_json Threads::Threads
+  PRIVATE ranlab_warnings)
 
 add_executable(ranlab-netd src/main.cpp)
 target_link_libraries(ranlab-netd PRIVATE netd_core ranlab_warnings)
@@ -82,7 +86,7 @@ if(RANLAB_TESTS)
   FetchContent_MakeAvailable(googletest)
 
   add_executable(netd_tests tests/cli_test.cpp tests/names_test.cpp tests/message_test.cpp
-    tests/frame_test.cpp tests/handlers_test.cpp)
+    tests/frame_test.cpp tests/handlers_test.cpp tests/counters_test.cpp)
   target_link_libraries(netd_tests PRIVATE netd_core ranlab_warnings GTest::gtest_main)
   include(GoogleTest)
   gtest_discover_tests(netd_tests)  # one ctest entry per TEST(), not one per binary
@@ -93,7 +97,8 @@ if(RANLAB_TESTS)
     tests/integration/link_integration_test.cpp
     tests/integration/port_integration_test.cpp
     tests/integration/vlan_integration_test.cpp
-    tests/integration/inventory_integration_test.cpp)
+    tests/integration/inventory_integration_test.cpp
+    tests/integration/capture_integration_test.cpp)
   target_link_libraries(netd_integration_tests PRIVATE netd_core ranlab_warnings GTest::gtest_main)
   find_program(UNSHARE unshare REQUIRED)
   add_test(NAME integration
