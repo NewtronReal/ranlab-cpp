@@ -23,6 +23,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -67,11 +68,14 @@ class ContainerSpec:
     cap_add: tuple[str, ...] = field(default=())
     entrypoint: tuple[str, ...] | None = None  # None: the image's own
     mounts: tuple[tuple[str, str], ...] = ()  # (host path, container path), read-only
+    security_opt: tuple[str, ...] = ()
 
     def digest(self) -> str:
         """A short, stable hash of the spec, stored as a label to detect drift."""
+        extra = {"security_opt": self.security_opt} if self.security_opt else {}
         canonical = json.dumps(
             {
+                **extra,
                 "name": self.name,
                 "image": self.image,
                 "command": self.command,
@@ -89,6 +93,27 @@ class ContainerSpec:
         return hashlib.sha256(canonical.encode()).hexdigest()[:16]
 
 
+AGENT_CONTAINER_DIR = "/run/ranlab"
+
+
+def selinux_blocks_agent_socket() -> bool:
+    """True when SELinux is enforcing and RANLAB_AGENT_SELINUX isn't ``keep``.
+
+    Under SELinux a container process (type container_t) may not connect to a Unix
+    socket served by an ordinary user process (unconfined_t): relabeling the socket
+    file is not enough, because ``connectto`` is checked against the *serving
+    process's* type. So node containers with an agent socket run unlabeled
+    (``label=disable``). RANLAB_AGENT_SELINUX=keep keeps the confinement; then the
+    SDK can't reach the hub and runs as a no-op.
+    """
+    if os.environ.get("RANLAB_AGENT_SELINUX", "") == "keep":
+        return False
+    try:
+        return Path("/sys/fs/selinux/enforce").read_text().strip() == "1"
+    except OSError:
+        return False
+
+
 def container_spec(
     lab: Lab,
     node: Node,
@@ -96,12 +121,16 @@ def container_spec(
     init_binary: Path | None = None,
     image_command: tuple[str, ...] = (),
     package: Any = None,
+    agent_dir: Path | None = None,
 ) -> ContainerSpec:
     """Decides the container for ``node``. Package nodes arrive in Phase 17.
 
     With ``init_binary``, ranlab-init becomes the entrypoint and waits for the
     node's lab interfaces before running the node's command (or, when the node
     gives none, ``image_command``: the image's own ENTRYPOINT + CMD).
+
+    With ``agent_dir`` (the node's directory in the agent hub), that directory is
+    mounted at /run/ranlab, so the SDK finds its socket at /run/ranlab/agent.sock.
     """
     labels = {LABEL_MANAGED: "true", LABEL_LAB: lab.name, LABEL_NODE: node.name}
     if package is not None:  # a ResolvedPackage (packages.images)
@@ -128,6 +157,13 @@ def container_spec(
         entrypoint = (INIT_CONTAINER_PATH,)
         command = wrap_command(ifaces, run)
         mounts = ((str(init_binary), INIT_CONTAINER_PATH),)
+    security_opt: tuple[str, ...] = ()
+    if agent_dir is not None:
+        # The directory, not the socket file: a restarted hub creates a new socket
+        # (a new inode), which a file bind mount would not follow.
+        mounts += ((str(agent_dir), AGENT_CONTAINER_DIR),)
+        if selinux_blocks_agent_socket():
+            security_opt = ("label=disable",)
     return ContainerSpec(
         name=container_name(lab.name, node.name),
         image=image,
@@ -139,6 +175,7 @@ def container_spec(
         cap_add=tuple(sorted(cap_add)),
         entrypoint=entrypoint,
         mounts=mounts,
+        security_opt=security_opt,
     )
 
 
@@ -198,6 +235,7 @@ class DockerRuntime:
                     cap_add=list(spec.cap_add) or None,
                     entrypoint=list(spec.entrypoint) if spec.entrypoint is not None else None,
                     volumes={src: {"bind": dst, "mode": "ro"} for src, dst in spec.mounts},
+                    security_opt=list(spec.security_opt) or None,
                     detach=True,
                 )
             except docker.errors.APIError as e:

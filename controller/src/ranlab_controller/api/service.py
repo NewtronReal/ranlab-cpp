@@ -88,6 +88,7 @@ class LabService:
         init_binary: Path | None = None,
         events: Publisher | None = None,
         packages: reconcile.Packages | None = None,
+        agents: reconcile.Agents | None = None,
     ) -> None:
         # Factories, not instances: creating the app must not need Docker or netd
         # (OpenAPI export, health checks while they are down).
@@ -96,6 +97,7 @@ class LabService:
         self._netd = netd
         self._init = init_binary
         self._packages = packages
+        self._agents = agents
         self._events: Publisher = events or _NoEvents()
         self.events = self._events  # for routes that report events of their own
         self._locks: dict[str, threading.Lock] = {}
@@ -139,7 +141,7 @@ class LabService:
             try:
                 with self._netd() as netd:
                     report = reconcile.up(
-                        stored.lab, self._runtime(), netd, self._init, self._packages
+                        stored.lab, self._runtime(), netd, self._init, self._packages, self._agents
                     )
             except Exception as e:
                 self._set(stored, LabStatus.FAILED, str(e))
@@ -160,7 +162,7 @@ class LabService:
             self._set(stored, LabStatus.DESTROYING)
             try:
                 with self._netd() as netd:
-                    report = reconcile.down(name, self._runtime(), netd)
+                    report = reconcile.down(name, self._runtime(), netd, self._agents)
             except Exception as e:
                 self._set(stored, LabStatus.FAILED, str(e))
                 raise _translate(e) from e

@@ -29,6 +29,11 @@ class Packages(Protocol):
     def resolve(self, ref: str) -> Any: ...  # -> packages.images.ResolvedPackage
 
 
+class Agents(Protocol):  # agenthub.AgentHub
+    def open_node(self, lab: str, node: str, log_level: str = "info") -> Path: ...
+    def close_lab(self, lab: str) -> None: ...
+
+
 class Runtime(Protocol):
     def ensure_network(self, lab: str) -> None: ...
     def ensure_node(self, spec: ContainerSpec) -> NodeContainer: ...
@@ -125,6 +130,7 @@ def up(
     netd: Netd,
     init_binary: Path | None = None,
     packages: Packages | None = None,
+    agents: Agents | None = None,
 ) -> UpReport:
     report = UpReport()
     check_capabilities(netd.hello())
@@ -138,8 +144,21 @@ def up(
             image_cmd = runtime.image_command(node.image)
         if init_binary is not None and rp is not None and not rp.command:
             image_cmd = runtime.image_command(rp.image)
+        agent_dir = None
+        if agents is not None:
+            level = (
+                node.logging.level
+                if node.logging is not None
+                else (rp.log_level if rp is not None and rp.log_level else "info")
+            )
+            agent_dir = agents.open_node(lab.name, node.name, level)
         spec = container_spec(
-            lab, node, init_binary=init_binary, image_command=image_cmd, package=rp
+            lab,
+            node,
+            init_binary=init_binary,
+            image_command=image_cmd,
+            package=rp,
+            agent_dir=agent_dir,
         )
         c = runtime.ensure_node(spec)
         report.containers.append(c)
@@ -155,6 +174,9 @@ def up(
     return report
 
 
-def down(lab_name: str, runtime: Runtime, netd: Netd) -> DownReport:
+def down(lab_name: str, runtime: Runtime, netd: Netd, agents: Agents | None = None) -> DownReport:
     removed = runtime.remove_lab(lab_name)
-    return DownReport(containers_removed=removed, links_deleted=netd.teardown(lab_name))
+    links = netd.teardown(lab_name)
+    if agents is not None:
+        agents.close_lab(lab_name)  # after the containers: nothing is connected any more
+    return DownReport(containers_removed=removed, links_deleted=links)

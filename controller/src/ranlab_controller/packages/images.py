@@ -32,6 +32,7 @@ class ResolvedPackage:
     env: dict[str, str]
     capabilities: tuple[str, ...]
     interfaces: frozenset[str]
+    log_level: str | None = None  # node.json logging.level, the node's default
 
 
 def host_platform() -> str:
@@ -70,6 +71,7 @@ class PackageResolver:
             env=dict(rt.get("env") or {}),
             capabilities=m.capabilities,
             interfaces=frozenset(i["name"] for i in m.interfaces),
+            log_level=(m.raw.get("logging") or {}).get("level"),
         )
 
     def ensure_image(self, record: PackageRecord) -> str:

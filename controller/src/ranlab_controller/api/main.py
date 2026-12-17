@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import FastAPI
 
 from .. import __version__
+from ..agenthub import AgentHub
 from ..netd import NetdClient, NetdError, NetdUnavailable
 from ..packages.images import PackageResolver
 from ..packages.store import PackageStore, default_package_dir
@@ -47,6 +48,7 @@ def build_app(netd_socket: str | None = None, db_path: str | None = None) -> Fas
     db = Database(path)
     bus = EventBus(EventLog(db))
     packages = PackageStore(db, default_package_dir(path))
+    hub = AgentHub(bus)
     service = LabService(
         SqliteLabStore(db),
         runtime,
@@ -54,7 +56,24 @@ def build_app(netd_socket: str | None = None, db_path: str | None = None) -> Fas
         find_init_binary(),
         events=bus,
         packages=PackageResolver(packages),
+        agents=hub,
     )
     for name in service.recover():
         print(f"ranlab-api: lab {name!r} was interrupted by a restart; marked failed")
-    return create_app(service, health=health, bus=bus, packages=packages)
+    app = create_app(service, health=health, bus=bus, packages=packages)
+    app.router.on_startup.append(lambda: _start_hub(hub, service))
+    app.router.on_shutdown.append(hub.stop)
+    return app
+
+
+def _start_hub(hub: AgentHub, service: LabService) -> None:
+    """Starts the hub and reopens the sockets of labs that are still deployed, so
+    their nodes can reconnect after an API restart (the SDK retries)."""
+    from ..state import LabStatus
+
+    hub.start()
+    for stored in service.list():
+        if stored.status == LabStatus.DEPLOYED:
+            for node in stored.lab.nodes:
+                level = node.logging.level if node.logging else "info"
+                hub.open_node(stored.lab.name, node.name, level)
