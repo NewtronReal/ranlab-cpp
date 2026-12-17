@@ -15,11 +15,9 @@ Different labs proceed in parallel.
 
 from __future__ import annotations
 
-import enum
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
-from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
@@ -28,23 +26,8 @@ from .. import reconcile
 from ..lab.models import Lab
 from ..netd import NetdError, NetdUnavailable
 from ..runtime import RuntimeError_
+from ..state import LabStatus, StoredLab
 from .errors import Conflict, NotFound, Unavailable, Upstream
-
-
-class LabStatus(enum.StrEnum):
-    DEFINED = "defined"
-    DEPLOYING = "deploying"
-    DEPLOYED = "deployed"
-    DESTROYING = "destroying"
-    FAILED = "failed"
-
-
-@dataclass
-class StoredLab:
-    lab: Lab
-    status: LabStatus = LabStatus.DEFINED
-    error: str | None = None
-    updated: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
 class LabStore(Protocol):
@@ -81,6 +64,17 @@ class RuntimeLike(reconcile.Runtime, Protocol):
     def list_lab(self, lab: str) -> list[Any]: ...
 
 
+class Publisher(Protocol):
+    def publish(
+        self, topic: str, lab: str | None, node: str | None, data: dict[str, Any]
+    ) -> Any: ...
+
+
+class _NoEvents:
+    def publish(self, topic: str, lab: str | None, node: str | None, data: dict[str, Any]) -> None:
+        return None
+
+
 RuntimeFactory = Callable[[], RuntimeLike]
 NetdFactory = Callable[[], AbstractContextManager[NetdLike]]
 
@@ -92,6 +86,7 @@ class LabService:
         runtime: RuntimeFactory,
         netd: NetdFactory,
         init_binary: Path | None = None,
+        events: Publisher | None = None,
     ) -> None:
         # Factories, not instances: creating the app must not need Docker or netd
         # (OpenAPI export, health checks while they are down).
@@ -99,6 +94,7 @@ class LabService:
         self._runtime = runtime
         self._netd = netd
         self._init = init_binary
+        self._events: Publisher = events or _NoEvents()
         self._locks: dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
         self._store_guard = threading.Lock()
@@ -120,7 +116,8 @@ class LabService:
                 raise Conflict(f"a lab named {lab.name!r} already exists")
             stored = StoredLab(lab=lab)
             self._store.put(stored)
-            return stored
+        self._events.publish("lab.status", lab.name, None, {"status": "defined", "error": None})
+        return stored
 
     def delete(self, name: str) -> None:
         with self._busy(name):
@@ -128,6 +125,7 @@ class LabService:
             if stored.status not in (LabStatus.DEFINED,):
                 raise Conflict(f"lab {name!r} is {stored.status}; destroy it before deleting")
             self._store.delete(name)
+        self._events.publish("lab.status", name, None, {"status": "deleted", "error": None})
 
     # -- deploy / destroy --------------------------------------------------------
 
@@ -141,6 +139,13 @@ class LabService:
             except Exception as e:
                 self._set(stored, LabStatus.FAILED, str(e))
                 raise _translate(e) from e
+            for c in report.containers:
+                self._events.publish(
+                    "node.status",
+                    name,
+                    c.node,
+                    {"state": "running", "container": c.name, "pid": c.pid},
+                )
             self._set(stored, LabStatus.DEPLOYED)
             return report
 
@@ -154,8 +159,30 @@ class LabService:
             except Exception as e:
                 self._set(stored, LabStatus.FAILED, str(e))
                 raise _translate(e) from e
+            for node in stored.lab.nodes:
+                self._events.publish("node.status", name, node.name, {"state": "removed"})
             self._set(stored, LabStatus.DEFINED)
             return report
+
+    def recover(self) -> list[str]:
+        """After a restart: labs caught mid-operation are marked failed.
+
+        A deploy or destroy that was running when the process died did not
+        finish, and nothing will finish it. Saying "deploying" forever would be
+        a lie; "failed" tells the user to deploy or destroy again, which is safe
+        because both are idempotent.
+        """
+        fixed = []
+        for stored in self._store.all():
+            if stored.status in (LabStatus.DEPLOYING, LabStatus.DESTROYING):
+                was = stored.status
+                self._set(
+                    stored,
+                    LabStatus.FAILED,
+                    f"interrupted: ranlab-api restarted while {was}; deploy or destroy again",
+                )
+                fixed.append(stored.lab.name)
+        return fixed
 
     # -- observed state ----------------------------------------------------------
 
@@ -232,6 +259,9 @@ class LabService:
         stored.error = error
         stored.updated = datetime.now(UTC)
         self._store.put(stored)
+        self._events.publish(
+            "lab.status", stored.lab.name, None, {"status": str(status), "error": error}
+        )
 
 
 def _translate(e: Exception) -> Exception:
