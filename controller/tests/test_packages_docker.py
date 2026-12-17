@@ -115,6 +115,16 @@ def test_dummy_oru_deploys_from_its_zip_and_reports_stages(
         assert stages(rec.events) == want
         assert rec.events[0][3]["state"] == "connected" and rec.events[0][3]["sdk"] == "python"
         assert {(lab_, node) for _, lab_, node, _ in rec.events} == {(name, "ru1")}
+
+        # The Phase 21 gate: the controller reads the node's state through an inspector
+        # and changes it with an action, inside the real container.
+        assert hub.invoke(name, "ru1", "inspector", "carrier")["stage"] == "carrier-active"
+        assert hub.invoke(name, "ru1", "action", "reset_carrier", {"cc": 2}) == {
+            "ok": True,
+            "resets": 1,
+        }
+        rows = hub.invoke(name, "ru1", "inspector", "sections")
+        assert [r["cc"] for r in rows] == [2, 2, 2, 2]
     finally:
         reconcile.down(name, rt, FakeNetd(), hub)
         hub.stop()

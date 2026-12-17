@@ -11,7 +11,7 @@ BIN  := $(VENV)/bin
 
 PRESET  ?= dev
 CXX_SRC := $(shell find netd -name '*.cpp' -o -name '*.hpp' 2>/dev/null)
-PY_SRC  := controller scripts init/tests sdk/python
+PY_SRC  := controller scripts init/tests sdk/python examples
 
 INIT_CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror
 
