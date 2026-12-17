@@ -18,6 +18,7 @@
     "check:api": "openapi-typescript ../api/openapi.yaml -o .schema-check.ts && node scripts/same.mjs src/api/schema.ts .schema-check.ts"
   },
   "dependencies": {
+    "@xyflow/react": "13.1.0",
     "openapi-fetch": "0.17.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"

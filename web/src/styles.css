@@ -47,3 +47,22 @@ table.labs thead th { font-size: 0.8rem; color: var(--muted); font-weight: 500; 
 .small { font-size: 0.8rem; }
 .error { color: var(--bad); }
 code { font-size: 0.9em; }
+
+.app h1 a { color: inherit; text-decoration: none; }
+a { color: #3b6fd8; }
+.topology { height: 70vh; min-height: 420px; border: 1px solid var(--line); border-radius: 8px; }
+.topo-node, .topo-switch {
+  padding: 0.5rem 0.75rem; border-radius: 8px; border: 2px solid var(--idle);
+  background: var(--bg); min-width: 8rem;
+}
+.topo-switch { border-radius: 999px; text-align: center; min-width: 9rem; }
+.topo-node.ok, .topo-switch.ok { border-color: var(--ok); }
+.topo-node.busy, .topo-switch.busy { border-color: var(--busy); }
+.topo-node.bad, .topo-switch.bad { border-color: var(--bad); }
+.dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%;
+  margin-right: 0.4rem; background: var(--idle); }
+.dot.ok { background: var(--ok); } .dot.busy { background: var(--busy); } .dot.bad { background: var(--bad); }
+.react-flow__edge.link.ok path { stroke: var(--ok); }
+.react-flow__edge.link.bad path { stroke: var(--bad); }
+.react-flow__edge.link.down path { stroke-dasharray: 6 4; }
+.warnings { color: var(--busy); font-size: 0.85rem; }

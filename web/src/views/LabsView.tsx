@@ -39,7 +39,7 @@ export function LabsView({ labs, error }: { labs: LabSummary[] | null; error: st
         {labs.map((lab) => (
           <tr key={lab.name}>
             <th scope="row">
-              {lab.name}
+              <a href={`#/labs/${encodeURIComponent(lab.name)}`}>{lab.name}</a>
               {lab.description ? <div className="muted small">{lab.description}</div> : null}
             </th>
             <td>

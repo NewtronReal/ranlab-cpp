@@ -34,5 +34,6 @@ assumes the ones before it.
 | 23 | [pcapng rings, download, and a light decoder](23-pcapng.md) |
 | 23b | [Deep decode with tshark](23b-tshark.md) |
 | 24 | [Web UI scaffold, generated client, live events](24-web-scaffold.md) |
+| 25 | [Live topology view](25-topology.md) |
 
 Architecture decisions are in [../adr](../adr). The order of work is in [../PLAN.md](../PLAN.md).

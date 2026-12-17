@@ -17,3 +17,17 @@ cd web && npm run dev   # http://localhost:5173, /api proxied to :8080
   backoff).
 - `make web-test`: types, the generated client, unit tests, and the live gate
   against a real `ranlab serve`.
+
+## Trying it without root
+
+`scripts/fake-netd.py` speaks netd's protocol and pretends a lab is wired. It
+reports the switches and ports as present, with steadily growing counters. It
+refuses every change, and touches nothing on the host:
+
+```sh
+scripts/fake-netd.py --socket /tmp/fake-netd.sock --lab examples/labs/two-node-vlan.json &
+.venv/bin/ranlab serve --netd-socket /tmp/fake-netd.sock &
+curl -X POST -H 'Content-Type: application/json' \
+  --data-binary @examples/labs/two-node-vlan.json localhost:8080/api/v1/labs
+cd web && npm run dev    # open http://localhost:5173/#/labs/two-node-vlan
+```

@@ -92,7 +92,7 @@ own branch against a mock server while P15–P23 continue.
 | # | Phase | Concepts | Gate |
 |---|---|---|---|
 | 24 ✅ | Vite + React + TS scaffold, generated API client, `useEvents` WebSocket hook | Codegen from OpenAPI, React hooks, typed clients | Page lists labs from the API |
-| 25 | Topology view with React Flow, status colours, VLAN labels | Graph rendering, derived state | Live topology of two-node-vlan |
+| 25 ✅ | Topology view with React Flow, status colours, VLAN labels | Graph rendering, derived state | Live topology of two-node-vlan |
 | 26 | Node view: stage timeline, metrics, inspector panels by `ui` hint | Component composition, schema-driven UI | Inspector table renders live |
 | 27 | Traffic + Packages views; demo lab PTP GM + O-DU + O-RU | Upload flows, streaming lists, rate limiting | **README Phase 4 gate** |
 
