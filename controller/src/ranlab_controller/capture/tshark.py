@@ -12,6 +12,9 @@ frames, a user's display filter), so:
 * **No personal configuration.** ``WIRESHARK_CONFIG_DIR`` points at an empty
   temporary directory, so no user preferences or personal (Lua) plugins load.
 * **Bounded.** A timeout kills the whole process group, and the output is capped.
+* **Not as root.** When the API runs as root (its container image does, beside
+  the Docker socket), tshark runs as ``nobody`` without root's supplementary
+  groups: a dissector bug must not reach the Docker or netd sockets.
 
 ``-T ek`` prints newline-delimited JSON (made for Elasticsearch bulk import): an
 ``{"index": ...}`` line, then ``{"timestamp", "layers": {...}}`` per frame. Field
@@ -35,6 +38,7 @@ TIMEOUT = 20.0
 EXIT_INVALID_FILTER = 4  # tshark's exit status for a display filter it can't parse
 MAX_OUTPUT = 16 << 20
 MAX_FILTER = 256
+NOBODY = 65534  # uid and gid of nobody/nogroup (Linux convention)
 
 
 class TsharkError(Exception):
@@ -87,6 +91,16 @@ def decode(
             "WIRESHARK_CONFIG_DIR": cfg,
             "LC_ALL": "C.UTF-8",
         }
+        drop: dict[str, Any] = {}
+        if os.geteuid() == 0:
+            try:
+                os.chown(cfg, NOBODY, NOBODY)  # its HOME and working directory
+            except OSError:
+                # EINVAL: a user namespace that doesn't map nobody (unshare -r).
+                # "Root" there is an ordinary user outside it: nothing to drop.
+                pass
+            else:
+                drop = {"user": NOBODY, "group": NOBODY, "extra_groups": []}
         # A new session: a timeout can kill tshark and anything it started.
         proc = subprocess.Popen(
             args,
@@ -96,6 +110,7 @@ def decode(
             env=env,
             cwd=cfg,
             start_new_session=True,
+            **drop,
         )
         try:
             out, err = proc.communicate(pcap, timeout=timeout)

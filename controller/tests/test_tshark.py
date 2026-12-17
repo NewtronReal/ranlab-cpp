@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from pcapgen import eth, ipv4
-from ranlab_controller.capture import Packet
+from ranlab_controller.capture import Packet, tshark
 from ranlab_controller.capture.tshark import FilterError, TsharkError, TsharkMissing, decode
 
 needs_tshark = pytest.mark.skipif(shutil.which("tshark") is None, reason="tshark not installed")
@@ -132,3 +132,63 @@ def test_missing_tshark(monkeypatch, tmp_path):
     monkeypatch.setenv("RANLAB_TSHARK", str(tmp_path / "nope"))
     with pytest.raises(TsharkMissing):
         decode(frames(ptp_frame()))
+
+
+def test_as_root_tshark_runs_as_nobody_without_groups(monkeypatch):
+    """The API image runs as root beside the Docker socket: a dissector bug must
+    not inherit that. tshark gets uid/gid nobody and no supplementary groups, and
+    its config directory is handed to nobody so it can start there."""
+    seen: dict = {}
+    chowned: list = []
+
+    class Stop(Exception):
+        pass
+
+    def fake_popen(args, **kw):
+        seen.update(kw)
+        raise Stop
+
+    monkeypatch.setattr(tshark.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(tshark.os, "chown", lambda p, u, g: chowned.append((p, u, g)))
+    monkeypatch.setattr(tshark.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(tshark, "tshark_path", lambda: "/usr/bin/tshark")
+    with pytest.raises(Stop):
+        tshark.decode(frames(b"\x00" * 60))
+    assert (seen["user"], seen["group"], seen["extra_groups"]) == (65534, 65534, [])
+    assert chowned == [(seen["cwd"], 65534, 65534)]
+
+
+def test_root_of_a_user_namespace_without_nobody_runs_tshark_as_itself(monkeypatch):
+    """unshare --map-root-user: uid 0 inside, but 65534 isn't mapped, so chown and
+    setuid to it fail with EINVAL. That root is an ordinary user outside."""
+    seen: dict = {}
+
+    def fake_popen(args, **kw):
+        seen.update(kw)
+        raise RuntimeError("stop")
+
+    def unmapped(path, uid, gid):
+        raise OSError(22, "Invalid argument", path)
+
+    monkeypatch.setattr(tshark.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(tshark.os, "chown", unmapped)
+    monkeypatch.setattr(tshark.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(tshark, "tshark_path", lambda: "/usr/bin/tshark")
+    with pytest.raises(RuntimeError):
+        tshark.decode(frames(b"\x00" * 60))
+    assert not {"user", "group", "extra_groups"} & seen.keys()
+
+
+def test_not_root_runs_tshark_as_itself(monkeypatch):
+    seen: dict = {}
+
+    def fake_popen(args, **kw):
+        seen.update(kw)
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(tshark.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(tshark.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(tshark, "tshark_path", lambda: "/usr/bin/tshark")
+    with pytest.raises(RuntimeError):
+        tshark.decode(frames(b"\x00" * 60))
+    assert not {"user", "group", "extra_groups"} & seen.keys()
