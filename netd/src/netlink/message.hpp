@@ -34,6 +34,8 @@ class Message {
     }
 
     void put_attr(std::uint16_t type, const void* data, std::size_t len);
+    // ORs `flags` into the header's flags (e.g. NLM_F_DUMP).
+    void add_flags(std::uint16_t flags);
     void put_u8(std::uint16_t type, std::uint8_t v) { put_attr(type, &v, sizeof v); }
     void put_u16(std::uint16_t type, std::uint16_t v) { put_attr(type, &v, sizeof v); }
     void put_u32(std::uint16_t type, std::uint32_t v) { put_attr(type, &v, sizeof v); }

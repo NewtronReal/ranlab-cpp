@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "cli.hpp"
+#include "server/server.hpp"
 #include "version.hpp"
 
 int main(int argc, char* argv[]) {
@@ -26,8 +27,7 @@ int main(int argc, char* argv[]) {
             std::cout << usage();
             return kExitOk;
         case Action::kRun:
-            std::cerr << "ranlab-netd: the daemon is not implemented yet (Phase 12)\n";
-            return kExitError;
+            return run_server({parsed.options.socket_path, parsed.options.allow_uids});
     }
     return kExitError;  // unreachable; keeps -Wreturn-type quiet on every compiler
 }

@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ranlab.invalid/0.1/netd.schema.json",
+  "title": "ranlab-netd request (protocol 1)",
+  "description": "See proto/netd.md. Responses are {id, ok, result} or {id, ok:false, error}.",
+  "type": "object",
+  "required": ["id", "op", "args"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "integer", "minimum": 0 },
+    "op": { "enum": ["hello", "ensure_switch", "delete_switch", "ensure_port", "delete_port", "list", "teardown"] },
+    "args": { "type": "object" }
+  },
+  "allOf": [
+    { "if": { "properties": { "op": { "const": "hello" } } },
+      "then": { "properties": { "args": { "$ref": "#/$defs/none" } } } },
+    { "if": { "properties": { "op": { "enum": ["ensure_switch", "delete_switch"] } } },
+      "then": { "properties": { "args": { "$ref": "#/$defs/switchArgs" } } } },
+    { "if": { "properties": { "op": { "const": "ensure_port" } } },
+      "then": { "properties": { "args": { "$ref": "#/$defs/ensurePort" } } } },
+    { "if": { "properties": { "op": { "const": "delete_port" } } },
+      "then": { "properties": { "args": { "$ref": "#/$defs/portRef" } } } },
+    { "if": { "properties": { "op": { "const": "list" } } },
+      "then": { "properties": { "args": { "$ref": "#/$defs/listArgs" } } } },
+    { "if": { "properties": { "op": { "const": "teardown" } } },
+      "then": { "properties": { "args": { "$ref": "#/$defs/labOnly" } } } }
+  ],
+  "$defs": {
+    "name": { "type": "string", "pattern": "^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$" },
+    "iface": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$" },
+    "vid": { "type": "integer", "minimum": 1, "maximum": 4094 },
+    "none": { "type": "object", "additionalProperties": false },
+    "labOnly": {
+      "type": "object", "required": ["lab"], "additionalProperties": false,
+      "properties": { "lab": { "$ref": "#/$defs/name" } }
+    },
+    "listArgs": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "lab": { "$ref": "#/$defs/name" } }
+    },
+    "switchArgs": {
+      "type": "object", "required": ["lab", "switch"], "additionalProperties": false,
+      "properties": { "lab": { "$ref": "#/$defs/name" }, "switch": { "$ref": "#/$defs/name" } }
+    },
+    "portRef": {
+      "type": "object", "required": ["lab", "node", "iface"], "additionalProperties": false,
+      "properties": {
+        "lab": { "$ref": "#/$defs/name" }, "node": { "$ref": "#/$defs/name" },
+        "iface": { "$ref": "#/$defs/iface" }
+      }
+    },
+    "ensurePort": {
+      "type": "object",
+      "required": ["lab", "node", "iface", "switch", "pid", "mode"],
+      "additionalProperties": false,
+      "properties": {
+        "lab": { "$ref": "#/$defs/name" }, "node": { "$ref": "#/$defs/name" },
+        "iface": { "$ref": "#/$defs/iface" }, "switch": { "$ref": "#/$defs/name" },
+        "pid": { "type": "integer", "minimum": 2 },
+        "mtu": { "type": "integer", "minimum": 68, "maximum": 65535 },
+        "mode": { "enum": ["access", "trunk"] },
+        "vlan": { "$ref": "#/$defs/vid" },
+        "vlans": { "type": "array", "items": { "$ref": "#/$defs/vid" }, "minItems": 1, "uniqueItems": true },
+        "state": { "enum": ["up", "down"] }
+      },
+      "if": { "properties": { "mode": { "const": "access" } } },
+      "then": { "required": ["vlan"], "not": { "required": ["vlans"] } },
+      "else": { "required": ["vlans"], "not": { "required": ["vlan"] } }
+    }
+  }
+}

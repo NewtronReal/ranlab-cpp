@@ -38,6 +38,15 @@ configure_file(src/version.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/version.
 
 # ---------- the code ----------
 # Everything except main() goes in a static library, so the tests can link it.
+# nlohmann/json, header-only. Pinned by hash: the 3.12.0 release tarball, whose
+# PGP signature was checked against the maintainer's key (7971 67AE ... AE25 1B69).
+include(FetchContent)
+FetchContent_Declare(nlohmann_json
+  URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+  URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
+  FIND_PACKAGE_ARGS 3.12 NAMES nlohmann_json)
+FetchContent_MakeAvailable(nlohmann_json)
+
 add_library(netd_core STATIC
   src/cli.cpp
   src/netlink/message.cpp
@@ -46,9 +55,14 @@ add_library(netd_core STATIC
   src/netfab/link.cpp
   src/netfab/netns.cpp
   src/netfab/port.cpp
-  src/netfab/switch_driver.cpp)
+  src/netfab/switch_driver.cpp
+  src/netfab/inventory.cpp
+  src/netlink/attr.cpp
+  src/ipc/frame.cpp
+  src/server/handlers.cpp
+  src/server/server.cpp)
 target_include_directories(netd_core PUBLIC src ${CMAKE_CURRENT_BINARY_DIR}/generated)
-target_link_libraries(netd_core PRIVATE ranlab_warnings)
+target_link_libraries(netd_core PUBLIC nlohmann_json::nlohmann_json PRIVATE ranlab_warnings)
 
 add_executable(ranlab-netd src/main.cpp)
 target_link_libraries(ranlab-netd PRIVATE netd_core ranlab_warnings)
@@ -67,7 +81,8 @@ if(RANLAB_TESTS)
   set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
   FetchContent_MakeAvailable(googletest)
 
-  add_executable(netd_tests tests/cli_test.cpp tests/names_test.cpp tests/message_test.cpp)
+  add_executable(netd_tests tests/cli_test.cpp tests/names_test.cpp tests/message_test.cpp
+    tests/frame_test.cpp tests/handlers_test.cpp)
   target_link_libraries(netd_tests PRIVATE netd_core ranlab_warnings GTest::gtest_main)
   include(GoogleTest)
   gtest_discover_tests(netd_tests)  # one ctest entry per TEST(), not one per binary
@@ -77,7 +92,8 @@ if(RANLAB_TESTS)
   add_executable(netd_integration_tests
     tests/integration/link_integration_test.cpp
     tests/integration/port_integration_test.cpp
-    tests/integration/vlan_integration_test.cpp)
+    tests/integration/vlan_integration_test.cpp
+    tests/integration/inventory_integration_test.cpp)
   target_link_libraries(netd_integration_tests PRIVATE netd_core ranlab_warnings GTest::gtest_main)
   find_program(UNSHARE unshare REQUIRED)
   add_test(NAME integration

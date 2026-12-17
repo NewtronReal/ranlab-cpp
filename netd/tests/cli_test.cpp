@@ -50,5 +50,15 @@ TEST(Version, IsFilledInByCMake) {
     EXPECT_STRNE(kVersion, "@RANLAB_VERSION@");  // configure_file replaced it
 }
 
+TEST(ParseArgs, AllowUid) {
+    const ParseResult r = parse_args({"--allow-uid", "1001", "--allow-uid", "0"});
+    ASSERT_TRUE(r.ok()) << r.error;
+    EXPECT_EQ(r.options.allow_uids, (std::vector<unsigned>{1001, 0}));
+    for (const char* bad : {"", "-1", "12abc", " 12", "9999999999"}) {
+        EXPECT_FALSE(parse_args({"--allow-uid", bad}).ok()) << bad;
+    }
+    EXPECT_FALSE(parse_args({"--allow-uid"}).ok());
+}
+
 }  // namespace
 }  // namespace ranlab::netd

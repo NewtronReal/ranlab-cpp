@@ -3,6 +3,8 @@
 #include <linux/netlink.h>
 #include <linux/rtnetlink.h>
 
+#include <cstddef>
+#include <cstring>
 #include <stdexcept>
 
 namespace ranlab::netlink {
@@ -38,6 +40,13 @@ void Message::put_attr(std::uint16_t type, const void* data, std::size_t len) {
     buf_.resize(start + sizeof a);
     std::memcpy(&buf_[start], &a, sizeof a);
     if (len > 0) put_bytes(data, len);
+}
+
+void Message::add_flags(std::uint16_t flags) {
+    constexpr std::size_t kAt = offsetof(nlmsghdr, nlmsg_flags);
+    std::uint16_t current = 0;
+    std::memcpy(&current, &buf_[kAt], sizeof current);
+    write_u16_at(kAt, static_cast<std::uint16_t>(current | flags));
 }
 
 std::size_t Message::begin_nested(std::uint16_t type, bool flag) {

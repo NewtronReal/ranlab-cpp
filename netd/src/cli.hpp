@@ -23,8 +23,10 @@ enum class Action {
 
 struct Options {
     Action action = Action::kRun;
-    // Unix socket ranlab-api connects to (Phase 12).
+    // Unix socket ranlab-api connects to.
     std::string socket_path = "/run/ranlab/netd.sock";
+    // Extra uids allowed to connect, besides root and netd's own uid.
+    std::vector<unsigned> allow_uids;
 };
 
 // Result of parsing: either options, or an error message for the user.
