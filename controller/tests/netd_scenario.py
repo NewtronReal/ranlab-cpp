@@ -63,6 +63,11 @@ class FakeRuntime:
     def image_command(self, image: str) -> tuple[str, ...]:
         return ()
 
+    def list_lab(self, lab: str) -> list[NodeContainer]:
+        return [
+            NodeContainer(node=n, id=str(p.pid), name=n, pid=p.pid) for n, p in self.procs.items()
+        ]
+
     def remove_lab(self, lab: str) -> int:
         for p in self.procs.values():
             p.kill()
@@ -84,6 +89,49 @@ def check(cond: bool, what: str) -> None:
     print(("PASS  " if cond else "FAIL  ") + what, flush=True)
     if not cond:
         raise SystemExit(1)
+
+
+def runtime_link_changes(lab, rt: FakeRuntime, sock: str, ping) -> None:
+    """Phase 28's gate through the API's own code (LabService.patch_link, what
+    PATCH /links/{link} runs) against the real netd: ping breaks and recovers,
+    and the node keeps its interface. Each change is undone, so the lab ends as
+    the file says."""
+    from ranlab_controller.api.service import LabService, MemoryStore
+    from ranlab_controller.state import LabStatus
+
+    service = LabService(MemoryStore(), lambda: rt, lambda: NetdClient(sock))
+    service.create(lab)
+    service.get(lab.name).status = LabStatus.DEPLOYED  # reconcile.up already wired it
+    ifindex = rt.sh("c", "cat /sys/class/net/eth1/ifindex").stdout
+
+    def patch(link: str, change: dict) -> dict:
+        r = service.patch_link(lab.name, link, change)
+        check(r["applied"] and r["changed"], f"PATCH {link} {change} applied")
+        return r
+
+    def rtt_ms(node: str, ip: str) -> float:
+        out = rt.sh(node, f"ping -c1 -W2 {ip}").stdout
+        return float(out.split("time=")[1].split()[0]) if "time=" in out else -1.0
+
+    patch("c:eth1", {"vlan": 100})
+    check(ping("a", "10.0.100.3"), "c moved to VLAN 100 live: a reaches it")
+    patch("c:eth1", {"vlan": 200})
+    check(not ping("a", "10.0.100.3"), "c back on VLAN 200: blocked again")
+
+    patch("b:eth1", {"state": "down"})
+    check(not ping("a", "10.0.100.2"), "b's link down: a can't reach b")
+    patch("b:eth1", {"state": "up"})
+    check(ping("a", "10.0.100.2"), "b's link up: a reaches b again")
+
+    patch("b:eth1", {"impairment": {"delayUs": 30000}})
+    check(rtt_ms("a", "10.0.100.2") >= 30.0, "+30 ms on b's port shows in a's round trip")
+    patch("b:eth1", {"impairment": None})
+    rtt = rtt_ms("a", "10.0.100.2")
+    check(0 <= rtt < 15.0, f"impairment removed: {rtt} ms")
+
+    again = service.patch_link(lab.name, "b:eth1", {"state": "up"})
+    check(again["applied"] and not again["changed"], "the same PATCH again changes nothing")
+    check(rt.sh("c", "cat /sys/class/net/eth1/ifindex").stdout == ifindex, "c kept its interface")
 
 
 def main() -> None:
@@ -266,6 +314,11 @@ def main() -> None:
                 third.changed == [f"port c:eth1 ({c_port})"], f"up repairs drift: {third.changed}"
             )
             check(not ping("a", "10.0.100.3"), "isolation restored")
+
+            runtime_link_changes(lab, rt, sock, ping)
+            check(
+                reconcile.up(lab, rt, nd).changed == [], "after the PATCH round trip, nothing to do"
+            )
 
             # netd refuses its own namespace (here: our PID, same netns as netd).
             try:
