@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,15 @@ from ..store import Database, EventLog, SqliteLabStore, default_db_path
 from .app import create_app
 from .events import EventBus
 from .service import LabService
+
+
+def mount_ui(app: FastAPI, web_dir: str | Path) -> None:
+    """Serve the built web UI (web/dist) at ``/``, beside the API on the same
+    origin: no proxy, no CORS. Mounted last, so every API route matches first;
+    the UI routes with the URL hash, so ``/`` is its only page."""
+    from fastapi.staticfiles import StaticFiles
+
+    app.mount("/", StaticFiles(directory=web_dir, html=True), name="ui")
 
 
 def build_app(netd_socket: str | None = None, db_path: str | None = None) -> FastAPI:
@@ -67,6 +77,8 @@ def build_app(netd_socket: str | None = None, db_path: str | None = None) -> Fas
     app.router.on_startup.append(ports.start)
     app.router.on_shutdown.append(ports.stop)
     app.router.on_shutdown.append(hub.stop)
+    if web_dir := os.environ.get("RANLAB_WEB_DIR"):  # set in the container image
+        mount_ui(app, web_dir)
     return app
 
 
