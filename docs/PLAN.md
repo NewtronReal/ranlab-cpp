@@ -80,7 +80,7 @@ own branch against a mock server while P15–P23 continue.
 |---|---|---|---|
 | 19 ✅ | `proto/agent.md` (with `Subscribe`/`Deliver` for P21b) + agent hub (asyncio, one Unix socket per node, length-prefixed frames) | JSON framing (shared with netd), socket-path identity | Test client sends Hello, hub logs it |
 | 20 ✅ | Python SDK: `connect()` no-op, `stage`, `stage_span`, `metric`, bounded queue thread | Non-blocking design, drop-oldest queues, context managers | Stages from a dummy node show up as events |
-| 21 | Python SDK: inspectors and actions; `POST /nodes/{n}/invoke` | Pull vs push, request/response over a stream, JSON Schema | `curl invoke` returns inspector JSON |
+| 21 ✅ | Python SDK: inspectors and actions; `POST /nodes/{n}/invoke` | Pull vs push, request/response over a stream, JSON Schema | `curl invoke` returns inspector JSON |
 | 21b ⑂ | Stream routes: `streams[]` routing in the bus, `Deliver` over the agent socket, `@node.on_event`, `GET /api/v1/streams` (SSE) | Pub/sub routing, topic filters, per-consumer backpressure, SSE vs WebSocket | `smo` node prints `ru1`'s warn+ logs live |
 | 21c ⑂ | C++ SDK: C ABI core (`ranlab.h`), C++17 wrapper, lock-free bounded queue, `Watched<T>`, same conformance suite as Python | ABI stability, lock-free queues, RAII, templates, real-time-safe APIs | A C++ dummy node reports stages and serves an inspector |
 | 22 | netd capture: AF_PACKET TPACKET_V3 worker per port, per-VLAN/EtherType counters streamed to the api → `port.stats` | Raw sockets, mmap rings, VLAN auxdata, EtherTypes (eCPRI, PTP) | Counters move when nodes ping |
