@@ -85,7 +85,7 @@ own branch against a mock server while P15–P23 continue.
 | 21c ⑂ ✅ | C++ SDK: C ABI core (`ranlab.h`), C++17 wrapper, lock-free bounded queue, `Watched<T>`, same conformance suite as Python | ABI stability, lock-free queues, RAII, templates, real-time-safe APIs | A C++ dummy node reports stages and serves an inspector |
 | 22 ✅ | netd capture: AF_PACKET TPACKET_V3 worker per port, per-VLAN/EtherType counters streamed to the api → `port.stats` | Raw sockets, mmap rings, VLAN auxdata, EtherTypes (eCPRI, PTP) | Counters move when nodes ping |
 | 23 ✅ | pcapng ring (hand-written writer) + download endpoint + light decoder | Ring buffers, pcapng format, Wireshark | **README Phase 3 gate:** stages + pps over WebSocket; pcap opens in Wireshark |
-| 23b | Deep decode: `tshark -r window.pcapng -T ek` on demand via `GET /ports/{p}/decode` | Dissectors, the ek JSON format, safe subprocesses (timeouts, no shell) | eCPRI and PTP frames decoded field by field |
+| 23b ✅ | Deep decode: `tshark -r window.pcapng -T ek` on demand via `GET /ports/{p}/decode` | Dissectors, the ek JSON format, safe subprocesses (timeouts, no shell) | eCPRI and PTP frames decoded field by field |
 
 ### Track F · Frontend (README Phase 4)
 
