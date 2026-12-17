@@ -2,7 +2,7 @@
 
 ranlab version             print the version
 ranlab validate FILE...    check lab files without deploying them
-ranlab up FILE             start a lab's containers (the fabric follows in Phase 12)
+ranlab up FILE             start a lab: containers, then switches and ports via ranlab-netd
 ranlab down LAB            remove a lab, given its file or its name
 """
 
@@ -29,8 +29,15 @@ def _parser() -> argparse.ArgumentParser:
     v.add_argument("files", nargs="+", metavar="FILE")
     u = sub.add_parser("up", help="start a lab")
     u.add_argument("file", metavar="FILE")
+    u.add_argument("--no-init", action="store_true", help="don't wrap node commands in ranlab-init")
     d = sub.add_parser("down", help="remove a lab")
     d.add_argument("lab", metavar="LAB", help="lab file or lab name")
+    for sp in (u, d):
+        sp.add_argument(
+            "--netd-socket",
+            metavar="PATH",
+            help="ranlab-netd socket (default $RANLAB_NETD_SOCKET or /run/ranlab/netd.sock)",
+        )
     return p
 
 
@@ -45,9 +52,9 @@ def run(argv: list[str], stdout: TextIO, stderr: TextIO) -> int:
         print(f"ranlab {__version__}", file=stdout)
         return EXIT_OK
     if args.command == "up":
-        return _up(args.file, stdout, stderr)
+        return _up(args.file, args.netd_socket, not args.no_init, stdout, stderr)
     if args.command == "down":
-        return _down(args.lab, stdout, stderr)
+        return _down(args.lab, args.netd_socket, stdout, stderr)
     return _validate(args.files, stdout, stderr)
 
 
@@ -63,27 +70,41 @@ def _load_or_report(f: str, stderr: TextIO):  # -> Lab | None
     return None
 
 
-def _up(f: str, stdout: TextIO, stderr: TextIO) -> int:
+def _up(f: str, socket: str | None, use_init: bool, stdout: TextIO, stderr: TextIO) -> int:
     # Imported here so `ranlab validate` works without docker-py installed.
-    from .runtime import DockerRuntime, RuntimeError_, container_spec
+    from . import reconcile
+    from .netd import NetdClient, NetdError, NetdUnavailable
+    from .runtime import DockerRuntime, RuntimeError_
+    from .runtime.init import InitBinaryError, find_init_binary
 
     lab = _load_or_report(f, stderr)
     if lab is None:
         return EXIT_INVALID
     try:
-        rt = DockerRuntime()
-        rt.ensure_network(lab.name)
-        for node in lab.nodes:
-            c = rt.ensure_node(container_spec(lab, node))
-            print(f"{node.name:<16} {c.name:<32} pid {c.pid}", file=stdout)
-    except RuntimeError_ as e:
+        init = find_init_binary() if use_init else None
+        if use_init and init is None:
+            print(
+                "note: no static ranlab-init found (make init-static); "
+                "nodes start without waiting for their interfaces",
+                file=stderr,
+            )
+        with NetdClient(socket) as netd:
+            report = reconcile.up(lab, DockerRuntime(), netd, init_binary=init)
+    except (RuntimeError_, NetdError, NetdUnavailable, InitBinaryError) as e:
         print(f"ranlab up: {e}", file=stderr)
         return EXIT_INVALID
-    print(f"lab {lab.name!r} is up ({len(lab.nodes)} nodes)", file=stdout)
+    for c in report.containers:
+        print(f"{c.node:<16} {c.name:<32} pid {c.pid}", file=stdout)
+    for change in report.changed:
+        print(f"  + {change}", file=stdout)
+    what = f"{len(report.changed)} fabric changes" if report.changed else "fabric unchanged"
+    print(f"lab {lab.name!r} is up ({len(lab.nodes)} nodes, {what})", file=stdout)
     return EXIT_OK
 
 
-def _down(target: str, stdout: TextIO, stderr: TextIO) -> int:
+def _down(target: str, socket: str | None, stdout: TextIO, stderr: TextIO) -> int:
+    from . import reconcile
+    from .netd import NetdClient, NetdError, NetdUnavailable
     from .runtime import DockerRuntime, RuntimeError_
 
     name = target
@@ -93,11 +114,29 @@ def _down(target: str, stdout: TextIO, stderr: TextIO) -> int:
             return EXIT_INVALID
         name = lab.name
     try:
-        removed = DockerRuntime().remove_lab(name)
-    except RuntimeError_ as e:
+        with NetdClient(socket) as netd:
+            report = reconcile.down(name, DockerRuntime(), netd)
+    except NetdUnavailable as e:
+        # Still remove the containers: that also removes every veth's node end.
+        try:
+            removed = DockerRuntime().remove_lab(name)
+        except RuntimeError_ as e2:
+            print(f"ranlab down: {e2}", file=stderr)
+            return EXIT_INVALID
+        print(f"ranlab down: removed {removed} containers, but {e}", file=stderr)
+        print(
+            "ranlab down: bridges may remain; run `ranlab down` again with netd running",
+            file=stderr,
+        )
+        return EXIT_INVALID
+    except (RuntimeError_, NetdError) as e:
         print(f"ranlab down: {e}", file=stderr)
         return EXIT_INVALID
-    print(f"lab {name!r} is down ({removed} containers removed)", file=stdout)
+    print(
+        f"lab {name!r} is down ({report.containers_removed} containers, "
+        f"{len(report.links_deleted)} links removed)",
+        file=stdout,
+    )
     return EXIT_OK
 
 

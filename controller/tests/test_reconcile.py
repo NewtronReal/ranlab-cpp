@@ -1,0 +1,221 @@
+"""The reconciler with recording fakes: order of steps, requests, and the init wrapper."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+from ranlab_controller import reconcile
+from ranlab_controller.lab import load
+from ranlab_controller.runtime import NodeContainer
+from ranlab_controller.runtime.init import is_static_elf, wrap_command
+
+ROOT = Path(__file__).resolve().parents[2]
+PROTO = Draft202012Validator(json.loads((ROOT / "proto/netd.schema.json").read_text()))
+
+
+class FakeRuntime:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.specs = []
+
+    def ensure_network(self, lab):
+        self.calls.append(f"network {lab}")
+
+    def ensure_node(self, spec):
+        self.calls.append(f"node {spec.hostname}")
+        self.specs.append(spec)
+        return NodeContainer(
+            node=spec.hostname, id="id-" + spec.hostname, name=spec.name, pid=1000 + len(self.specs)
+        )
+
+    def image_command(self, image):
+        self.calls.append(f"inspect {image}")
+        return ("/docker-entrypoint.sh", "serve")
+
+    def remove_lab(self, lab):
+        self.calls.append(f"remove {lab}")
+        return 3
+
+
+class FakeNetd:
+    """Records requests, checks each against proto/netd.schema.json, remembers state."""
+
+    def __init__(self, fail_hello: bool = False) -> None:
+        self.requests: list[dict] = []
+        self.existing: set[str] = set()
+        self.fail_hello = fail_hello
+
+    def _record(self, op, **args):
+        req = {"id": len(self.requests) + 1, "op": op, "args": args}
+        errors = [e.message for e in PROTO.iter_errors(req)]
+        assert not errors, (req, errors)
+        self.requests.append(req)
+
+    def hello(self):
+        self._record("hello")
+        if self.fail_hello:
+            raise reconcile_error()
+        return {"protocol": 1}
+
+    def ensure_switch(self, lab, switch):
+        self._record("ensure_switch", lab=lab, switch=switch)
+        key = f"sw/{switch}"
+        changed = key not in self.existing
+        self.existing.add(key)
+        return {"name": "rlbr-x", "changed": changed}
+
+    def ensure_port(self, **args):
+        self._record("ensure_port", **args)
+        key = f"port/{args['node']}/{args['iface']}"
+        changed = key not in self.existing
+        self.existing.add(key)
+        return {"name": "rl-x", "changed": changed}
+
+    def teardown(self, lab):
+        self._record("teardown", lab=lab)
+        return ["rl-a", "rlbr-x"]
+
+
+def reconcile_error():
+    from ranlab_controller.netd import NetdUnavailable
+
+    return NetdUnavailable("no netd")
+
+
+@pytest.fixture
+def two_node():
+    return load(ROOT / "examples/labs/two-node-vlan.json")
+
+
+@pytest.fixture
+def trunk_lab():
+    from ranlab_controller.lab import parse
+
+    node = {"image": "alpine:3.20", "command": ["sleep", "infinity"]}
+    return parse(
+        json.dumps(
+            {
+                "schemaVersion": "0.1",
+                "name": "trunky",
+                "switches": [{"name": "sw0"}],
+                "nodes": [{"name": "du", **node}, {"name": "ru", **node}],
+                "links": [
+                    {
+                        "node": "du",
+                        "iface": "fh0",
+                        "switch": "sw0",
+                        "mode": "trunk",
+                        "vlans": [100, 200],
+                        "mtu": 9000,
+                    },
+                    {
+                        "node": "ru",
+                        "iface": "fh0",
+                        "switch": "sw0",
+                        "mode": "access",
+                        "vlan": 100,
+                        "state": "down",
+                    },
+                ],
+            }
+        )
+    )
+
+
+def test_up_order_hello_containers_switches_ports(two_node):
+    rt, nd = FakeRuntime(), FakeNetd()
+    report = reconcile.up(two_node, rt, nd)
+    assert rt.calls == ["network two-node-vlan", "node a", "node b", "node c"]
+    ops = [r["op"] for r in nd.requests]
+    assert ops == ["hello", "ensure_switch", "ensure_port", "ensure_port", "ensure_port"]
+    # Each port goes to its own node's PID.
+    pids = {c.node: c.pid for c in report.containers}
+    for req in nd.requests[2:]:
+        assert req["args"]["pid"] == pids[req["args"]["node"]]
+    assert len(report.changed) == 4
+
+
+def test_second_up_reports_no_changes(two_node):
+    rt, nd = FakeRuntime(), FakeNetd()
+    reconcile.up(two_node, rt, nd)
+    assert reconcile.up(two_node, rt, nd).changed == []
+
+
+def test_no_netd_means_no_containers(two_node):
+    rt = FakeRuntime()
+    with pytest.raises(Exception, match="no netd"):
+        reconcile.up(two_node, rt, FakeNetd(fail_hello=True))
+    assert rt.calls == []  # failed before touching Docker
+
+
+def test_trunk_and_access_requests_match_the_protocol(trunk_lab):
+    nd = FakeNetd()
+    reconcile.up(trunk_lab, FakeRuntime(), nd)  # every request is schema-checked
+    du, ru = (r["args"] for r in nd.requests if r["op"] == "ensure_port")
+    assert (du["mode"], du["vlans"], du["mtu"], "vlan" in du) == ("trunk", [100, 200], 9000, False)
+    assert (ru["mode"], ru["vlan"], ru["state"], "vlans" in ru) == ("access", 100, "down", False)
+
+
+def test_down_removes_containers_then_fabric():
+    rt, nd = FakeRuntime(), FakeNetd()
+    report = reconcile.down("two-node-vlan", rt, nd)
+    assert rt.calls == ["remove two-node-vlan"]
+    assert [r["op"] for r in nd.requests] == ["teardown"]
+    assert report.containers_removed == 3 and report.links_deleted == ["rl-a", "rlbr-x"]
+
+
+def test_init_wraps_command_and_waits_for_the_nodes_ifaces(two_node, tmp_path):
+    init = tmp_path / "ranlab-init"
+    init.write_bytes(b"")
+    rt = FakeRuntime()
+    reconcile.up(two_node, rt, FakeNetd(), init_binary=init)
+    a = rt.specs[0]
+    assert a.entrypoint == ("/ranlab/init",)
+    assert a.command == ("-w", "eth1", "--", "sleep", "infinity")
+    assert a.mounts == ((str(init), "/ranlab/init"),)
+
+
+def test_init_uses_image_command_when_node_has_none(tmp_path):
+    from ranlab_controller.lab import parse
+
+    lab = parse(
+        json.dumps(
+            {
+                "schemaVersion": "0.1",
+                "name": "x",
+                "switches": [{"name": "sw0"}],
+                "nodes": [{"name": "web", "image": "nginx:1"}],
+                "links": [
+                    {"node": "web", "iface": "fh0", "switch": "sw0", "mode": "access", "vlan": 5}
+                ],
+            }
+        )
+    )
+    rt = FakeRuntime()
+    reconcile.up(lab, rt, FakeNetd(), init_binary=tmp_path / "init")
+    assert "inspect nginx:1" in rt.calls
+    assert rt.specs[0].command == ("-w", "fh0", "--", "/docker-entrypoint.sh", "serve")
+
+
+def test_protocol_schema_is_valid():
+    Draft202012Validator.check_schema(json.loads((ROOT / "proto/netd.schema.json").read_text()))
+
+
+def test_wrap_command():
+    assert wrap_command([], ("true",)) == ("--", "true")
+    assert wrap_command(["fh0", "mp0"], ("a", "b")) == ("-w", "fh0", "-w", "mp0", "--", "a", "b")
+
+
+def test_static_elf_detection():
+    sh = shutil.which("sh")
+    assert sh is not None
+    assert is_static_elf(Path(sh)) is False  # the host's sh is dynamically linked
+    static = ROOT / "build/init-static/ranlab-init"
+    if static.exists():
+        assert is_static_elf(static) is True
+    not_elf = ROOT / "README.md"
+    assert is_static_elf(not_elf) is False

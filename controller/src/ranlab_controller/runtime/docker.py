@@ -24,12 +24,15 @@ import contextlib
 import hashlib
 import json
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import docker
 import docker.errors
 from docker.models.containers import Container
 
 from ..lab.models import Lab, Node
+from .init import CONTAINER_PATH as INIT_CONTAINER_PATH
+from .init import wrap_command
 
 LABEL_MANAGED = "io.ranlab.managed"
 LABEL_LAB = "io.ranlab.lab"
@@ -61,6 +64,8 @@ class ContainerSpec:
     labels: tuple[tuple[str, str], ...]
     network: str
     cap_add: tuple[str, ...] = field(default=())
+    entrypoint: tuple[str, ...] | None = None  # None: the image's own
+    mounts: tuple[tuple[str, str], ...] = ()  # (host path, container path), read-only
 
     def digest(self) -> str:
         """A short, stable hash of the spec, stored as a label to detect drift."""
@@ -74,6 +79,8 @@ class ContainerSpec:
                 "labels": self.labels,
                 "network": self.network,
                 "cap_add": self.cap_add,
+                "entrypoint": self.entrypoint,
+                "mounts": self.mounts,
             },
             sort_keys=True,
             separators=(",", ":"),
@@ -81,15 +88,39 @@ class ContainerSpec:
         return hashlib.sha256(canonical.encode()).hexdigest()[:16]
 
 
-def container_spec(lab: Lab, node: Node, cap_add: tuple[str, ...] = ()) -> ContainerSpec:
-    """Decides the container for ``node``. Package nodes arrive in Phase 17."""
+def container_spec(
+    lab: Lab,
+    node: Node,
+    cap_add: tuple[str, ...] = (),
+    init_binary: Path | None = None,
+    image_command: tuple[str, ...] = (),
+) -> ContainerSpec:
+    """Decides the container for ``node``. Package nodes arrive in Phase 17.
+
+    With ``init_binary``, ranlab-init becomes the entrypoint and waits for the
+    node's lab interfaces before running the node's command (or, when the node
+    gives none, ``image_command``: the image's own ENTRYPOINT + CMD).
+    """
     if node.image is None:
         raise RuntimeError_(f"node {node.name!r}: package nodes are not supported yet; use 'image'")
     env = {"RANLAB_LAB": lab.name, "RANLAB_NODE": node.name, **node.env}
+    command = tuple(node.command) if node.command is not None else None
+    entrypoint = None
+    mounts: tuple[tuple[str, str], ...] = ()
+    if init_binary is not None:
+        run = command if command is not None else image_command
+        if not run:
+            raise RuntimeError_(
+                f"node {node.name!r}: no command, and image {node.image} has none either"
+            )
+        ifaces = [link.iface for link in lab.links if link.node == node.name]
+        entrypoint = (INIT_CONTAINER_PATH,)
+        command = wrap_command(ifaces, run)
+        mounts = ((str(init_binary), INIT_CONTAINER_PATH),)
     return ContainerSpec(
         name=container_name(lab.name, node.name),
         image=node.image,
-        command=tuple(node.command) if node.command is not None else None,
+        command=command,
         hostname=node.name,
         env=tuple(sorted(env.items())),
         labels=tuple(
@@ -97,6 +128,8 @@ def container_spec(lab: Lab, node: Node, cap_add: tuple[str, ...] = ()) -> Conta
         ),
         network=mgmt_network_name(lab.name),
         cap_add=tuple(sorted(cap_add)),
+        entrypoint=entrypoint,
+        mounts=mounts,
     )
 
 
@@ -154,6 +187,8 @@ class DockerRuntime:
                     labels={**dict(spec.labels), LABEL_SPEC: digest},
                     network=spec.network,
                     cap_add=list(spec.cap_add) or None,
+                    entrypoint=list(spec.entrypoint) if spec.entrypoint is not None else None,
+                    volumes={src: {"bind": dst, "mode": "ro"} for src, dst in spec.mounts},
                     detach=True,
                 )
             except docker.errors.APIError as e:
@@ -164,6 +199,12 @@ class DockerRuntime:
             except docker.errors.APIError as e:
                 raise RuntimeError_(f"start container {spec.name}: {e.explanation or e}") from e
         return self._describe(current)
+
+    def image_command(self, image: str) -> tuple[str, ...]:
+        """The image's default ENTRYPOINT + CMD (pulling the image if needed)."""
+        self._pull_if_missing(image)
+        cfg = self._client.images.get(image).attrs.get("Config") or {}
+        return tuple((cfg.get("Entrypoint") or []) + (cfg.get("Cmd") or []))
 
     def node_pid(self, lab: str, node: str) -> int:
         c = self._find(container_name(lab, node))

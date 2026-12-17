@@ -59,6 +59,10 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build and test (Debug + ASan + UBSan)
         run: make netd-test
+      # The Python reconciler against this build of netd (skipped in the python job,
+      # which doesn't build netd).
+      - name: Fabric scenario (real netd, user namespace)
+        run: make venv fabric-test
 
   fabric:
     name: fabric by hand (VLAN lab, no root)

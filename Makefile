@@ -15,10 +15,10 @@ PY_SRC  := controller scripts init/tests
 
 INIT_CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror
 
-.PHONY: all venv lint fmt test schema-check netd netd-test init init-static init-test \
+.PHONY: all venv lint fmt test schema-check netd netd-test fabric-test init init-static init-test \
 	preflight fabric-demo clean help
 
-all: lint schema-check test netd-test init-test ## Everything CI runs
+all: lint schema-check netd-test test init-test ## Everything CI runs (netd first: test uses it)
 
 $(PY):
 	python3 -m venv $(VENV)
@@ -61,6 +61,9 @@ init-static: ## Build a static, musl-linked ranlab-init in Docker
 
 init-test: init ## Test ranlab-init in user, network and PID namespaces
 	$(BIN)/pytest -q init/tests
+
+fabric-test: netd ## Real netd + reconciler scenario in a user namespace
+	$(BIN)/pytest -q controller/tests/test_netd_integration.py
 
 schema-check: ## Validate schemas, examples and schema test fixtures
 	$(PY) -I scripts/validate-schemas.py
