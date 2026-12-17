@@ -103,7 +103,8 @@ if(RANLAB_TESTS)
     tests/integration/vlan_integration_test.cpp
     tests/integration/inventory_integration_test.cpp
     tests/integration/capture_integration_test.cpp
-    tests/integration/netem_integration_test.cpp)
+    tests/integration/netem_integration_test.cpp
+    tests/integration/runtime_integration_test.cpp)
   target_link_libraries(netd_integration_tests PRIVATE netd_core ranlab_warnings GTest::gtest_main)
   find_program(UNSHARE unshare REQUIRED)
   add_test(NAME integration
