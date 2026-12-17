@@ -1184,7 +1184,14 @@ paths:
       tags:
       - events
       summary: List Events
-      description: Stored events, oldest first. Poll with ``after`` = the last seq you saw.
+      description: 'Stored events, oldest first. Poll with ``after`` = the last seq you saw.
+
+
+        ``last_seq`` is read *before* the query, so it is a safe place to resume
+
+        the WebSocket from: every event up to it was visible to this query. (Events
+
+        newer than it may appear in both; drop repeats by seq.)'
       operationId: list_events_api_v1_events_get
       parameters:
       - name: after
@@ -1206,6 +1213,17 @@ paths:
             pattern: ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$
           - type: 'null'
           title: Lab
+      - name: node
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            pattern: ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$
+          - type: 'null'
+          description: one node's events
+          title: Node
+        description: one node's events
       - name: topic
         in: query
         required: false
@@ -1227,6 +1245,15 @@ paths:
           minimum: 1
           default: 100
           title: Limit
+      - name: newest
+        in: query
+        required: false
+        schema:
+          type: boolean
+          description: the last `limit` matches instead of the first
+          default: false
+          title: Newest
+        description: the last `limit` matches instead of the first
       responses:
         '200':
           description: Successful Response

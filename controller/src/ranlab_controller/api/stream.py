@@ -37,10 +37,15 @@ TRY_AGAIN_LATER = 1013
 
 
 async def stream_events(
-    ws: WebSocket, bus: EventBus, after: int, lab: str | None, topics: list[str]
+    ws: WebSocket,
+    bus: EventBus,
+    after: int,
+    lab: str | None,
+    topics: list[str],
+    node: str | None = None,
 ) -> None:
     await ws.accept()
-    sub = bus.subscribe(EventFilter(lab=lab, topics=frozenset(topics)))
+    sub = bus.subscribe(EventFilter(lab=lab, topics=frozenset(topics), node=node))
     # A WebSocket server only learns that the client left when it reads. Keep a
     # receive pending at all times, so a silent stream still notices a disconnect
     # (and releases its subscription) instead of waiting forever for an event.
@@ -53,7 +58,7 @@ async def stream_events(
 
         while True:  # replay from the log
             page = await run_in_threadpool(
-                bus.log.after, last, lab=lab, topics=topics or None, limit=PAGE
+                bus.log.after, last, lab=lab, node=node, topics=topics or None, limit=PAGE
             )
             for e in page:
                 await ws.send_json(e.to_dict())

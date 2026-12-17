@@ -58,6 +58,40 @@ def test_resume_after_seq_and_filters():
         assert read_until_live(ws)[0] == [5, 6]
 
 
+def test_events_last_seq_is_a_safe_resume_point():
+    """An event published while the query runs must not fall behind last_seq: a
+    client that resumes the stream from last_seq would never see it."""
+    client, bus, _ = make()
+    pub(bus, 2)
+    original = bus.log.after
+
+    def after_then_publish(*a, **k):
+        page = original(*a, **k)
+        bus.publish("t", "x", None, {"late": True})  # after the query saw the table
+        return page
+
+    bus.log.after = after_then_publish  # type: ignore[method-assign]
+    body = client.get("/api/v1/events", params={"topic": "t"}).json()
+    bus.log.after = original  # type: ignore[method-assign]
+    assert [e["seq"] for e in body["events"]] == [1, 2]
+    assert body["last_seq"] == 2  # so resuming after 2 delivers the late event 3
+
+
+def test_node_filter_applies_to_replay_and_live():
+    client, bus, _ = make()
+    for node in ("a", "b", None, "a"):
+        bus.publish("node.log", "x", node, {})
+    bus.publish("node.log", "y", "a", {})  # same node name, other lab
+    with client.websocket_connect("/api/v1/ws?lab=x&node=a") as ws:
+        assert read_until_live(ws)[0] == [1, 4]
+        bus.publish("node.log", "x", "b", {})
+        bus.publish("node.log", "x", "a", {})
+        assert ws.receive_json()["seq"] == 7  # 6 (node b) was filtered out live too
+    r = client.get("/api/v1/events", params={"lab": "x", "node": "a", "limit": 1, "newest": True})
+    assert [e["seq"] for e in r.json()["events"]] == [7]
+    assert client.get("/api/v1/events", params={"node": "Not A Name"}).status_code == 422
+
+
 def test_gap_is_announced_when_history_was_trimmed():
     client, bus, db = make()
     pub(bus, 8)

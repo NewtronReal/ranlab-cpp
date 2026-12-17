@@ -33,10 +33,13 @@ from ..store import Event, EventLog
 class EventFilter:
     lab: str | None = None
     topics: frozenset[str] = field(default_factory=frozenset)
+    node: str | None = None
 
     def matches(self, e: Event) -> bool:
-        return (self.lab is None or e.lab == self.lab) and (
-            not self.topics or e.topic in self.topics
+        return (
+            (self.lab is None or e.lab == self.lab)
+            and (self.node is None or e.node == self.node)
+            and (not self.topics or e.topic in self.topics)
         )
 
 

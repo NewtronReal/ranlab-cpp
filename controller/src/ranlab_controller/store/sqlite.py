@@ -220,22 +220,34 @@ class EventLog:
         seq: int,
         *,
         lab: str | None = None,
+        node: str | None = None,
         topics: list[str] | None = None,
         limit: int = 1000,
+        newest: bool = False,
     ) -> list[Event]:
-        """Events with seq > ``seq``, oldest first, optionally filtered."""
+        """Events with seq > ``seq``, oldest first, optionally filtered.
+
+        ``newest`` picks the *last* ``limit`` matches instead of the first (still
+        returned oldest first): "what happened recently", for a view that opens
+        on a busy node without paging through its whole history.
+        """
         sql = "SELECT * FROM events WHERE seq > ?"
         args: list[Any] = [seq]
         if lab is not None:
             sql += " AND lab = ?"
             args.append(lab)
+        if node is not None:
+            sql += " AND node = ?"
+            args.append(node)
         if topics:
             sql += f" AND topic IN ({','.join('?' * len(topics))})"
             args += topics
-        sql += " ORDER BY seq LIMIT ?"
+        sql += f" ORDER BY seq {'DESC' if newest else ''} LIMIT ?"
         args.append(limit)
         with self._db.lock:
             rows = self._db.conn.execute(sql, args).fetchall()
+        if newest:
+            rows.reverse()
         return [
             Event(r["seq"], r["ts"], r["topic"], r["lab"], r["node"], json.loads(r["data"]))
             for r in rows

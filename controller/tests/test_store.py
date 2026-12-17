@@ -73,6 +73,17 @@ def test_event_log_order_filters_and_limit():
     assert [e.seq for e in log.after(0, topics=["node.status"])] == [2]
     assert [e.seq for e in log.after(0, limit=2)] == [1, 2]
     assert log.after(0)[1].data == {"state": "running"} and log.last_seq() == 3
+    assert [e.seq for e in log.after(0, node="n1")] == [2]
+    assert [e.seq for e in log.after(0, lab="b", node="n1")] == []
+
+
+def test_event_log_newest_picks_the_tail_oldest_first():
+    log = EventLog(Database(":memory:"))
+    for i in range(10):
+        log.append("node.metric", "a", "n1" if i % 2 else "n2", {"i": i})
+    assert [e.seq for e in log.after(0, limit=3, newest=True)] == [8, 9, 10]
+    assert [e.data["i"] for e in log.after(0, node="n1", limit=2, newest=True)] == [7, 9]
+    assert [e.seq for e in log.after(8, limit=5, newest=True)] == [9, 10]  # after still applies
 
 
 def test_trimming_keeps_newest_and_never_reuses_seq():

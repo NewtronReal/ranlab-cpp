@@ -617,23 +617,38 @@ def create_app(
     async def list_events(
         after: Annotated[int, Query(ge=0, description="return events with seq > after")] = 0,
         lab: Annotated[str | None, Query(pattern=LAB_NAME)] = None,
+        node: Annotated[
+            str | None, Query(pattern=LAB_NAME, description="one node's events")
+        ] = None,
         topic: Annotated[list[str] | None, Query(description="repeat for several topics")] = None,
         limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+        newest: Annotated[
+            bool, Query(description="the last `limit` matches instead of the first")
+        ] = False,
     ) -> dict[str, Any]:
-        """Stored events, oldest first. Poll with ``after`` = the last seq you saw."""
+        """Stored events, oldest first. Poll with ``after`` = the last seq you saw.
+
+        ``last_seq`` is read *before* the query, so it is a safe place to resume
+        the WebSocket from: every event up to it was visible to this query. (Events
+        newer than it may appear in both; drop repeats by seq.)
+        """
         log: EventLog = app.state.bus.log
-        events = await run_in_threadpool(log.after, after, lab=lab, topics=topic, limit=limit)
-        return {"events": [e.to_dict() for e in events], "last_seq": log.last_seq()}
+        last_seq = await run_in_threadpool(log.last_seq)
+        events = await run_in_threadpool(
+            log.after, after, lab=lab, node=node, topics=topic, limit=limit, newest=newest
+        )
+        return {"events": [e.to_dict() for e in events], "last_seq": last_seq}
 
     @app.websocket("/api/v1/ws")
     async def ws_events(
         ws: WebSocket,
         after: Annotated[int, Query(ge=0)] = 0,
         lab: Annotated[str | None, Query(pattern=LAB_NAME)] = None,
+        node: Annotated[str | None, Query(pattern=LAB_NAME)] = None,
         topic: Annotated[list[str] | None, Query()] = None,
     ) -> None:
         """Event stream; see api/stream.py. (WebSockets don't appear in OpenAPI.)"""
-        await stream_events(ws, app.state.bus, after, lab, topic or [])
+        await stream_events(ws, app.state.bus, after, lab, topic or [], node)
 
     # -- OpenAPI: publish the Lab request schema in components -------------------
 

@@ -344,6 +344,10 @@ export interface paths {
         /**
          * List Events
          * @description Stored events, oldest first. Poll with ``after`` = the last seq you saw.
+         *
+         *     ``last_seq`` is read *before* the query, so it is a safe place to resume
+         *     the WebSocket from: every event up to it was visible to this query. (Events
+         *     newer than it may appear in both; drop repeats by seq.)
          */
         get: operations["list_events_api_v1_events_get"];
         put?: never;
@@ -2386,9 +2390,13 @@ export interface operations {
                 /** @description return events with seq > after */
                 after?: number;
                 lab?: string | null;
+                /** @description one node's events */
+                node?: string | null;
                 /** @description repeat for several topics */
                 topic?: string[] | null;
                 limit?: number;
+                /** @description the last `limit` matches instead of the first */
+                newest?: boolean;
             };
             header?: never;
             path?: never;

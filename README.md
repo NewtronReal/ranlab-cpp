@@ -410,7 +410,8 @@ Only declared ports are probed. Never port-scan.
 | `GET /api/v1/labs/{lab}/nodes/{node}/ports/{iface}/pcap` | Download the port's capture ring (pcapng) |
 | `GET /api/v1/labs/{lab}/nodes/{node}/ports/{iface}/packets` | The newest frames, one decoded summary each |
 | `GET /api/v1/labs/{lab}/nodes/{node}/ports/{iface}/decode` | tshark decode, field by field (`index`, `last`, `filter`) |
-| `GET /api/v1/ws` | Event stream |
+| `GET /api/v1/events` | Stored events (`after`, `lab`, `node`, `topic`, `limit`, `newest`) |
+| `GET /api/v1/ws` | Event stream (same filters; resume with `after`) |
 | `GET /api/v1/labs/{lab}/streams` | Stream routes and their counters |
 | `GET /api/v1/streams?lab=&route=` | One stream route as Server-Sent Events |
 
