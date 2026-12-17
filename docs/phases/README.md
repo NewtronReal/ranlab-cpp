@@ -25,5 +25,6 @@ assumes the ones before it.
 | 16 | [The WebSocket event stream](16-websocket.md) |
 | 17 | [Reading .rlpkg packages as untrusted input](17-rlpkg-import.md) |
 | 18 | [Package nodes: manifest, store, image cache](18-packages.md) |
+| 19 | [The agent protocol and the agent hub](19-agent-hub.md) |
 
 Architecture decisions are in [../adr](../adr). The order of work is in [../PLAN.md](../PLAN.md).

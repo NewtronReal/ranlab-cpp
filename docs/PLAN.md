@@ -78,7 +78,7 @@ own branch against a mock server while P15–P23 continue.
 
 | # | Phase | Concepts | Gate |
 |---|---|---|---|
-| 19 | `proto/agent.md` (with `Subscribe`/`Deliver` for P21b) + agent hub (asyncio, one Unix socket per node, length-prefixed frames) | JSON framing (shared with netd), socket-path identity | Test client sends Hello, hub logs it |
+| 19 ✅ | `proto/agent.md` (with `Subscribe`/`Deliver` for P21b) + agent hub (asyncio, one Unix socket per node, length-prefixed frames) | JSON framing (shared with netd), socket-path identity | Test client sends Hello, hub logs it |
 | 20 | Python SDK: `connect()` no-op, `stage`, `stage_span`, `metric`, bounded queue thread | Non-blocking design, drop-oldest queues, context managers | Stages from a dummy node show up as events |
 | 21 | Python SDK: inspectors and actions; `POST /nodes/{n}/invoke` | Pull vs push, request/response over a stream, JSON Schema | `curl invoke` returns inspector JSON |
 | 21b ⑂ | Stream routes: `streams[]` routing in the bus, `Deliver` over the agent socket, `@node.on_event`, `GET /api/v1/streams` (SSE) | Pub/sub routing, topic filters, per-consumer backpressure, SSE vs WebSocket | `smo` node prints `ru1`'s warn+ logs live |
