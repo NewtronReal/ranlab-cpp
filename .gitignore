@@ -16,6 +16,12 @@ web/dist/
 __pycache__/
 *.pyc
 .venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# C++ builds
+/build/
 
 # editors and OS
 .vscode/

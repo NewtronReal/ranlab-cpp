@@ -1,0 +1,6 @@
+# Lint and format rules for all Python in the repo (controller, scripts, SDK).
+line-length = 100
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]

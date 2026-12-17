@@ -33,7 +33,7 @@ def load_json(path: Path) -> object:
 def build_validators() -> dict[str, Draft202012Validator]:
     """Return one validator per top-level schema, with $refs between files resolved."""
     schemas = {p.name: load_json(p) for p in sorted(SCHEMA_DIR.glob("*.schema.json"))}
-    for name, schema in schemas.items():
+    for schema in schemas.values():
         Draft202012Validator.check_schema(schema)  # raises if the schema itself is malformed
     # The registry maps each schema's $id to its contents, so that
     # "common.schema.json#/$defs/vlanId" resolves without any network access.
