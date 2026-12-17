@@ -23,5 +23,6 @@ assumes the ones before it.
 | 14 | [ranlab-api (FastAPI)](14-api.md) |
 | 15 | [SQLite store and the event bus](15-store-events.md) |
 | 16 | [The WebSocket event stream](16-websocket.md) |
+| 17 | [Reading .rlpkg packages as untrusted input](17-rlpkg-import.md) |
 
 Architecture decisions are in [../adr](../adr). The order of work is in [../PLAN.md](../PLAN.md).
