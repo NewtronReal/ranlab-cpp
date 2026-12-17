@@ -31,5 +31,6 @@ assumes the ones before it.
 | 21b | [Stream routes (node-to-node events)](21b-stream-routes.md) |
 | 21c | [The C++ SDK and the shared conformance suite](21c-cpp-sdk.md) |
 | 22 | [Capture on every port and `port.stats`](22-capture.md) |
+| 23 | [pcapng rings, download, and a light decoder](23-pcapng.md) |
 
 Architecture decisions are in [../adr](../adr). The order of work is in [../PLAN.md](../PLAN.md).
