@@ -59,7 +59,7 @@ Added on request: tshark deep decode (P23b), node-to-node stream routes (P21b, s
 | # | Phase | Concepts | Gate |
 |---|---|---|---|
 | 14 ✅ | FastAPI `ranlab-api`: `/api/v1/labs` endpoints; export `api/openapi.yaml`; CLI becomes an API client | API design, OpenAPI 3 generated from code, REST status codes | `curl` creates and deploys a lab |
-| 15 | SQLite store + event bus with `seq` numbers | Embedded DBs, migrations, pub/sub with asyncio | Events persist across a restart |
+| 15 ✅ | SQLite store + event bus with `seq` numbers | Embedded DBs, migrations, pub/sub with asyncio | Events persist across a restart |
 | 16 | `GET /api/v1/ws` event stream with resume-from-seq | WebSockets, backpressure, at-least-once delivery | `websocat` shows events; reconnect resumes |
 
 ⑂ **Fork after P14:** the frontend (P24) only needs the OpenAPI spec, so it can start on its
