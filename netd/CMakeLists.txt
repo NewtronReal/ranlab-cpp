@@ -43,7 +43,9 @@ add_library(netd_core STATIC
   src/netlink/message.cpp
   src/netlink/socket.cpp
   src/netfab/names.cpp
-  src/netfab/link.cpp)
+  src/netfab/link.cpp
+  src/netfab/netns.cpp
+  src/netfab/port.cpp)
 target_include_directories(netd_core PUBLIC src ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(netd_core PRIVATE ranlab_warnings)
 
@@ -71,7 +73,9 @@ if(RANLAB_TESTS)
 
   # Integration tests talk to the real kernel. They run inside a private user +
   # network namespace, where they have CAP_NET_ADMIN without being root.
-  add_executable(netd_integration_tests tests/integration/link_integration_test.cpp)
+  add_executable(netd_integration_tests
+    tests/integration/link_integration_test.cpp
+    tests/integration/port_integration_test.cpp)
   target_link_libraries(netd_integration_tests PRIVATE netd_core ranlab_warnings GTest::gtest_main)
   find_program(UNSHARE unshare REQUIRED)
   add_test(NAME integration

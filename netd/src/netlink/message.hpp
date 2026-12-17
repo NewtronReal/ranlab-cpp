@@ -43,8 +43,10 @@ class Message {
     }
 
     // Nested attributes: begin_nested() returns a marker; end_nested() fills in the
-    // nest's length once its children have been added.
-    std::size_t begin_nested(std::uint16_t type);
+    // nest's length once its children have been added. `flag` sets NLA_F_NESTED;
+    // leave it off for attributes whose payload is a struct followed by attributes
+    // (e.g. VETH_INFO_PEER holds an ifinfomsg, then the peer's attributes).
+    std::size_t begin_nested(std::uint16_t type, bool flag = true);
     void end_nested(std::size_t marker);
 
     // Sets the sequence number and port id, fixes up the total length, and returns

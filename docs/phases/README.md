@@ -14,5 +14,6 @@ assumes the ones before it.
 | 5 | [Continuous integration](05-ci.md) |
 | 6 | [The fabric by hand](06-fabric-by-hand.md) |
 | 7 | [rtnetlink in C++](07-netd-netlink.md) |
+| 8 | [Plugging a cable into a node](08-netd-veth.md) |
 
 Architecture decisions are in [../adr](../adr). The order of work is in [../PLAN.md](../PLAN.md).

@@ -30,4 +30,11 @@ Status set_alias(netlink::Socket& nl, const std::string& name, const std::string
 // Deletes a link. Succeeds if it is already gone (idempotent).
 Status delete_link(netlink::Socket& nl, const std::string& name);
 
+namespace detail {
+// The same operations without the rl* check, for use inside a node's namespace,
+// where interface names belong to the node (fh0, eth1). Never call these with a
+// socket in the host namespace.
+Status set_up_by_name(netlink::Socket& nl, const std::string& name, bool up);
+}  // namespace detail
+
 }  // namespace ranlab::netfab

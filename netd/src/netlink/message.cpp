@@ -40,11 +40,11 @@ void Message::put_attr(std::uint16_t type, const void* data, std::size_t len) {
     if (len > 0) put_bytes(data, len);
 }
 
-std::size_t Message::begin_nested(std::uint16_t type) {
+std::size_t Message::begin_nested(std::uint16_t type, bool flag) {
     const std::size_t marker = buf_.size();
     // NLA_F_NESTED tells the kernel this attribute holds attributes; newer kernels
-    // require it for some families and accept it everywhere.
-    put_attr(static_cast<std::uint16_t>(type | NLA_F_NESTED), nullptr, 0);
+    // require it for some families.
+    put_attr(flag ? static_cast<std::uint16_t>(type | NLA_F_NESTED) : type, nullptr, 0);
     return marker;
 }
 
