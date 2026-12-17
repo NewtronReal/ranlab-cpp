@@ -1,0 +1,38 @@
+{
+  "name": "ranlab-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "ranlab's UI: shows API state, holds no logic of its own",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "gen:api": "openapi-typescript ../api/openapi.yaml -o src/api/schema.ts",
+    "check:api": "openapi-typescript ../api/openapi.yaml -o .schema-check.ts && node scripts/same.mjs src/api/schema.ts .schema-check.ts"
+  },
+  "dependencies": {
+    "openapi-fetch": "0.17.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "20.19.43",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "jsdom": "27.4.0",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.4",
+    "vitest": "4.1.12"
+  }
+}
