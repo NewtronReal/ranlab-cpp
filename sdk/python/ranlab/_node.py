@@ -97,6 +97,14 @@ class _Log:
         self("error", message, **fields)
 
 
+UI_HINTS = ("table", "kv", "timeseries", "json", "log")
+
+
+class _Registration:
+    def __init__(self, kind: str, name: str, fn: Callable[..., Any], meta: Message) -> None:
+        self.kind, self.name, self.fn, self.meta = kind, name, fn, meta
+
+
 class Node:
     """A connection to the controller. Create it with :func:`connect`."""
 
@@ -125,7 +133,12 @@ class Node:
         self._closing = False
         self._sock: socket.socket | None = None
         self._inflight = 0  # taken from the queue, not yet written
-        self._handlers: dict[str, Callable[[Message], None]] = {}
+        self._urgent: deque[Message] = deque()  # results: never dropped, sent first
+        self._registry: dict[tuple[str, str], _Registration] = {}
+        self._invokes: deque[Message] = deque()
+        self._invoke_cond = threading.Condition()
+        self._worker: threading.Thread | None = None
+        self._handlers: dict[str, Callable[[Message], None]] = {"invoke": self._on_invoke}
         self._sender: threading.Thread | None = None
         if self.enabled:
             self._sender = threading.Thread(target=self._run, name="ranlab-sdk", daemon=True)
@@ -165,6 +178,109 @@ class Node:
             msg["data"] = data
         self._put(msg)
 
+    def inspector(
+        self,
+        name: str,
+        *,
+        ui: str = "json",
+        description: str = "",
+        output_schema: Message | None = None,
+    ) -> Callable[[Callable[[], Any]], Callable[[], Any]]:
+        """Registers a read-only view of the node's state, pulled by the controller::
+
+            @node.inspector("prb_map", ui="table")
+            def prb_map():
+                return [{"section": s.id, "prb_start": s.start} for s in sched.sections]
+
+        The function runs on the SDK's worker thread, not the caller's: make what
+        it reads thread-safe. It must return something JSON can encode.
+        """
+        return self._register("inspector", name, ui, description, None, output_schema)
+
+    def action(
+        self,
+        name: str,
+        *,
+        ui: str = "json",
+        description: str = "",
+        input_schema: Message | None = None,
+        output_schema: Message | None = None,
+    ) -> Callable[[Callable[[Message], Any]], Callable[[Message], Any]]:
+        """Registers an operation the controller can call with arguments (a dict).
+        The controller checks the arguments against ``input_schema`` first."""
+        return self._register("action", name, ui, description, input_schema, output_schema)
+
+    def _register(
+        self,
+        kind: str,
+        name: str,
+        ui: str,
+        description: str,
+        input_schema: Message | None,
+        output_schema: Message | None,
+    ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        if ui not in UI_HINTS:
+            raise ValueError(f"ui must be one of {UI_HINTS}")
+
+        def decorate(fn: Callable[..., Any]) -> Callable[..., Any]:
+            meta: Message = {"name": name, "ui": ui}
+            if description or fn.__doc__:
+                meta["description"] = description or (fn.__doc__ or "").strip().split("\n")[0]
+            if input_schema is not None:
+                meta["inputSchema"] = input_schema
+            if output_schema is not None:
+                meta["outputSchema"] = output_schema
+            with self._cond:
+                self._registry[(kind, name)] = _Registration(kind, name, fn, meta)
+                if self._sock is not None:  # connected: tell the hub now
+                    self._urgent.append(self._register_message())
+                    self._cond.notify()
+            return fn
+
+        return decorate
+
+    def _register_message(self) -> Message:
+        regs = list(self._registry.values())
+        return {
+            "type": "register",
+            "inspectors": [r.meta for r in regs if r.kind == "inspector"],
+            "actions": [r.meta for r in regs if r.kind == "action"],
+        }
+
+    def _on_invoke(self, msg: Message) -> None:
+        """Called on the reader thread: hand the call to the worker and keep reading."""
+        with self._invoke_cond:
+            self._invokes.append(msg)
+            if self._worker is None:
+                self._worker = threading.Thread(
+                    target=self._work, name="ranlab-sdk-invoke", daemon=True
+                )
+                self._worker.start()
+            self._invoke_cond.notify()
+
+    def _work(self) -> None:
+        """Runs inspectors and actions one at a time, on this thread."""
+        while True:
+            with self._invoke_cond:
+                while not self._invokes and not self._closing:
+                    self._invoke_cond.wait(0.5)
+                if self._closing and not self._invokes:
+                    return
+                msg = self._invokes.popleft()
+            result: Message = {"type": "result", "id": msg.get("id"), "ok": False}
+            reg = self._registry.get((str(msg.get("kind")), str(msg.get("name"))))
+            try:
+                if reg is None:
+                    raise LookupError(f"no {msg.get('kind')} named {msg.get('name')!r}")
+                value = reg.fn() if reg.kind == "inspector" else reg.fn(msg.get("args") or {})
+                json.dumps(value)  # fail here, with a clear error, if it can't be sent
+                result.update(ok=True, result=value)
+            except Exception as e:
+                result["error"] = f"{type(e).__name__}: {e}"
+            with self._cond:
+                self._urgent.append(result)
+                self._cond.notify()
+
     @property
     def connected(self) -> bool:
         return self._connected.is_set()
@@ -183,7 +299,7 @@ class Node:
             return True
         deadline = time.monotonic() + timeout
         with self._cond:
-            while self._queue or self._inflight:
+            while self._queue or self._urgent or self._inflight:
                 left = deadline - time.monotonic()
                 if left <= 0:
                     return False
@@ -197,6 +313,8 @@ class Node:
         with self._cond:
             self._closing = True
             self._cond.notify_all()
+        with self._invoke_cond:
+            self._invoke_cond.notify_all()
         sock = self._sock
         if sock is not None:
             with contextlib.suppress(OSError):
@@ -283,7 +401,10 @@ class Node:
         level = reply.get("logLevel")
         if level in _RANK:
             self.log_level = level
-        self._sock = sock
+        with self._cond:
+            self._sock = sock
+            if self._registry:  # a new session: the hub knows nothing yet
+                self._urgent.appendleft(self._register_message())
         self._connected.set()
         return sock
 
@@ -295,16 +416,23 @@ class Node:
         next_beat = time.monotonic() + self._heartbeat
         while True:
             with self._cond:
-                while not self._queue and not self._closing and self._sock is sock:
+                while (
+                    not self._queue
+                    and not self._urgent
+                    and not self._closing
+                    and self._sock is sock
+                ):
                     left = next_beat - time.monotonic()
                     if left <= 0:
                         break
                     self._cond.wait(left)
-                if self._closing and not self._queue:
+                if self._closing and not self._queue and not self._urgent:
                     return
                 if self._sock is not sock:  # the reader saw the connection end
                     return
-                batch = list(self._queue)
+                urgent = list(self._urgent)
+                self._urgent.clear()
+                batch = urgent + list(self._queue)
                 self._queue.clear()
                 self._inflight = len(batch)
                 drops, beat = 0, time.monotonic() >= next_beat
@@ -317,7 +445,10 @@ class Node:
                 sock.sendall(b"".join(_encode(m) for m in batch))
             except BaseException:
                 with self._cond:  # put them back, in order, ahead of newer ones
-                    self._queue.extendleft(reversed([m for m in batch if m["type"] != "heartbeat"]))
+                    # Results and registrations are per session: the hub that asked
+                    # is gone, and a new session re-registers. Reports are kept.
+                    keep = [m for m in batch[len(urgent) :] if m["type"] != "heartbeat"]
+                    self._queue.extendleft(reversed(keep))
                     while len(self._queue) > self._queue_size:
                         self._queue.popleft()
                         self._drops += 1
