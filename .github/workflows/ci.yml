@@ -46,6 +46,29 @@ jobs:
       - name: ranlab-init (build and test)
         run: make init-test
 
+  web:
+    name: web (types, client, tests, build)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: controller/pyproject.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20.19"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # The live gate starts a real ranlab-api, so the Python side is installed too.
+      - name: Install
+        run: make venv web/node_modules
+      - name: Types, generated client, unit tests, live gate
+        run: make web-test
+      - name: Build
+        run: make web
+
   cpp:
     name: c++ (${{ matrix.compiler }})
     runs-on: ubuntu-24.04

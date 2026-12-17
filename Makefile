@@ -16,10 +16,10 @@ PY_SRC  := controller scripts init/tests sdk/python examples
 INIT_CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror
 
 .PHONY: all venv lint fmt test schema-check netd netd-test fabric-test init init-static init-test \
-	sdk-cpp sdk-cpp-test sdk-cpp-tsan \
+	sdk-cpp sdk-cpp-test sdk-cpp-tsan web web-test web-gate \
 	e2e openapi serve preflight fabric-demo clean help
 
-all: lint schema-check netd-test test sdk-cpp-test init-test ## Everything CI runs (netd first: test uses it)
+all: lint schema-check netd-test test sdk-cpp-test init-test web-test ## Everything CI runs (netd first: test uses it)
 
 $(PY):
 	python3 -m venv $(VENV)
@@ -49,6 +49,20 @@ NETD_DEPS := build/netd-dev/_deps
 SDK_DEPS = $(if $(wildcard $(NETD_DEPS)/nlohmann_json-src),\
 	-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=$(CURDIR)/$(NETD_DEPS)/nlohmann_json-src \
 	-DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=$(CURDIR)/$(NETD_DEPS)/googletest-src)
+
+web/node_modules: web/package.json web/package-lock.json
+	cd web && npm ci
+	@touch $@
+
+web: web/node_modules ## Build the UI into web/dist
+	cd web && npm run build
+
+web-test: web/node_modules ## UI: types, generated client is current, unit tests, live gate
+	cd web && npm run -s typecheck && npm run -s check:api && npx vitest run
+	$(MAKE) web-gate
+
+web-gate: web/node_modules ## The labs page against a real ranlab-api (starts one)
+	cd web && ./scripts/live-gate.sh
 
 sdk-cpp: ## Build the C++ SDK (ASan + UBSan), its tests, driver and examples
 	cmake -S sdk/cpp -B $(SDK_CPP) -G Ninja -DCMAKE_BUILD_TYPE=Debug -DRANLAB_SDK_SANITIZE=ON $(SDK_DEPS)
@@ -97,8 +111,10 @@ e2e: ## End-to-end test with real containers (starts ranlab-netd with sudo)
 	$(MAKE) init-static
 	./tests/e2e/two-node-vlan.sh
 
-openapi: ## Regenerate api/openapi.yaml from the FastAPI app (CI checks it is current)
+openapi: ## Regenerate api/openapi.yaml and the UI's typed client (CI checks both)
 	$(PY) scripts/export-openapi.py
+	@if [ -d web/node_modules ]; then cd web && npm run -s gen:api; \
+	else echo "web/node_modules missing: run make web/node_modules, then make openapi"; fi
 
 serve: ## Run ranlab-api on 127.0.0.1:8080
 	$(BIN)/ranlab serve
