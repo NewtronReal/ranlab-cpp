@@ -67,7 +67,7 @@ The core is a controller split into two processes ([ADR 0002](docs/adr/0002-cpp-
 │  │ Event bus + store (SQLite)   │           │                         │
 │  └──────────────────────────────┘           │                         │
 └─────────────────┬───────────────────────────┼─────────────────────────┘
-                  │ Unix socket, protobuf     │
+                  │ Unix socket, JSON frames  │
 ┌─────────────────▼───────────────────────────┼─────────────────────────┐
 │ ranlab-netd  (C++17, CAP_NET_ADMIN/NET_RAW) │                         │
 │  ┌───────────────┐ ┌─────────────┐          │                         │
@@ -244,7 +244,7 @@ Docker networks don't work for the data plane, for these reasons:
    - A trunk port gets each VLAN tagged. The node creates its own `fh0.100` subinterfaces.
 7. **Apply impairments and start capture.** Apply `tc netem` on the host end if the lab has impairments, then start the port's capture worker.
 
-Do every step through rtnetlink (`libmnl` in `ranlab-netd`), not by shelling out to `ip` or `bridge`. Steps 1-3 (Docker) run in `ranlab-api`; steps 4-7 are requests to `ranlab-netd`.
+Do every step through rtnetlink (hand-written in `ranlab-netd`, see ADR 0003), not by shelling out to `ip` or `bridge`. Steps 1-3 (Docker) run in `ranlab-api`; steps 4-7 are requests to `ranlab-netd`.
 
 ### Runtime operations (no node restart)
 
@@ -265,7 +265,7 @@ Routing never happens in the host network namespace. The Linux bridge driver com
 
 Capture runs on the **host-side veth** of every port, so it sees exactly what the node sent and received, including VLAN tags on trunk ports.
 
-1. **Capture worker.** Each port gets an AF_PACKET socket with a TPACKET_V3 ring and an optional BPF filter. The kernel moves VLAN tags into packet metadata, so reinsert them from auxdata. libpcap does this automatically; a hand-written TPACKET_V3 reader in netd must do it itself.
+1. **Capture worker.** Each port gets an AF_PACKET socket with a TPACKET_V3 ring and an optional BPF filter. The kernel moves VLAN tags into packet metadata, so reinsert them from auxdata. netd's TPACKET_V3 reader does this itself (libpcap would do it automatically; ADR 0003 explains why netd doesn't use libpcap).
 2. **Counters.** Every second, publish per-port bytes, packets and drops, broken down by VLAN and by EtherType (eCPRI `0xAEFE`, PTP `0x88F7`, IPv4, IPv6, ARP).
 3. **Pcap rings.** Keep a size-capped, rotating pcapng ring per port on disk, available for download.
 4. **Packet list on demand.** The UI subscribes to a port with a filter. The server samples and rate-limits summaries, because U-plane traffic can far outrun what a browser can render.
@@ -287,7 +287,7 @@ The SDK is a small library linked into node software. It reports to the controll
 ### Design rules
 
 - **Identity.** The socket path identifies the node, so the SDK needs no tokens inside the lab.
-- **Wire format.** Length-prefixed protobuf messages, defined and versioned in `proto/agent.proto`.
+- **Wire format.** Length-prefixed JSON frames (4-byte big-endian length), defined and versioned in `proto/agent.md` with a JSON Schema, like `proto/netd.md`.
 - **Never blocks the caller.** Messages go into a bounded queue drained by a background thread. When it's full, drop the oldest message and report the drop count. Real-time threads must be able to call the SDK safely.
 - **No-op without a controller.** If the socket is missing, every call returns immediately, so the same binary can ship to production.
 - **Pull and push.** Inspectors are pulled: the controller invokes one, the SDK runs the callback on its own thread and returns JSON. `Watched` values are pushed when they change, with a rate limit.
@@ -460,8 +460,8 @@ ranlab/
 │   └── src/capture/     AF_PACKET workers, counters, pcapng rings
 ├── init/                C: ranlab-init, in-container entrypoint wrapper (static binary)
 ├── api/openapi.yaml     REST API spec (exported from FastAPI, checked in CI)
-├── proto/netd.proto     api <-> netd protocol
-├── proto/agent.proto    SDK wire protocol
+├── proto/netd.md        api <-> netd protocol (+ netd.schema.json)
+├── proto/agent.md       SDK wire protocol (+ agent.schema.json)
 ├── schema/              node.schema.json, lab.schema.json, common.schema.json
 ├── sdk/cpp/             headers, C ABI, CMake
 ├── sdk/python/          pure-Python package
@@ -479,8 +479,8 @@ ranlab/
 | Privileged network daemon | C++17, CMake, GoogleTest |
 | Entrypoint wrapper | C, statically linked |
 | Containers | Docker Engine API via docker-py (Podman later, behind the same interface) |
-| Netlink | rtnetlink through `libmnl` |
-| Capture | AF_PACKET TPACKET_V3 rings; pcapng via `libpcap` |
+| Netlink | rtnetlink over a raw `AF_NETLINK` socket, kernel UAPI headers only (ADR 0003) |
+| Capture | AF_PACKET TPACKET_V3 rings; pcapng written directly (ADR 0003) |
 | Deep decode | tshark (optional) |
 | Store | SQLite |
 | API | REST + WebSocket, OpenAPI 3 |
@@ -525,7 +525,7 @@ Each phase ends at a gate you can verify. Downstream projects can start building
 
 | Phase | Deliverables | Gate (exit criteria) |
 | --- | --- | --- |
-| **0 · Foundations** | Repo, Apache-2.0, DCO, `node.schema.json`, `lab.schema.json`, `proto/agent.proto`, `scripts/preflight.sh` | Schemas and wire spec reviewed and tagged `v0`; preflight passes on the dev machine |
+| **0 · Foundations** | Repo, Apache-2.0, DCO, `node.schema.json`, `lab.schema.json`, `proto/agent.md`, `scripts/preflight.sh` | Schemas and wire spec reviewed and tagged `v0`; preflight passes on the dev machine |
 | **1 · Fabric** | `ranlab-api` + `ranlab-netd` deploy `lab.json`: containers, `ranlab-init`, veth plumbing, Linux bridge VLANs, access and trunk ports. CLI `ranlab up` / `ranlab down` | Two nodes ping each other on VLAN 100 and can't reach a node on VLAN 200; `ranlab down` leaves no stray interfaces |
 | **2 · Packages** | `.rlpkg` import, zip safety checks, schema validation, image build and digest cache; `ranlab pkg build` | Dummy O-RU deploys straight from its zip |
 | **3 · Observability** | Per-port capture, counters, rotating pcapng; Python and C++ SDK (stages, metrics, inspectors, actions) over the Unix socket; event WebSocket | Stage timeline and live packets-per-second stream over the WebSocket |
@@ -584,7 +584,7 @@ Read this section before changing code.
 - **Unit tests** cover pure logic: schema validation, zip checks, the reconciler diff and name hashing.
 - **Integration tests** for `netfab` run in a throwaway network namespace and run inside a user namespace (`unshare --user --map-root-user --net`), so they need no root.
 - **C++ SDK.** C++17 and CMake. It must build on aarch64 and x86_64. The C ABI is stable once tagged.
-- **Python SDK.** Pure Python, standard library plus `protobuf` only, and typed.
+- **Python SDK.** Pure Python, standard library only, and typed.
 - **Commits** are small, one concern each, and carry `Signed-off-by:`.
 
 ### Phase 1 acceptance test (target for the first milestone)

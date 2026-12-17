@@ -51,7 +51,7 @@ Added on request: tshark deep decode (P23b), node-to-node stream routes (P21b, s
 | 9 ✅ | netd: VLAN access/trunk membership; `SwitchDriver` abstract class | Bridge VLAN netlink API (`AF_BRIDGE`, `IFLA_BRIDGE_VLAN_INFO`), virtual interfaces in C++ | Integration test reproduces the P6 ping result |
 | 10 ✅ | api: Docker via docker-py: mgmt network, create/start/remove containers, get PID | Docker Engine API, labels for ownership | Container starts on `ranlab-mgmt-<lab>`, PID printed |
 | 11 ✅ | `init/ranlab-init` in C: static binary that waits for interfaces then `exec`s | Static linking, `execve`, PID 1 duties (signals, zombies) | Container waits until `fh0` appears, then runs its command |
-| 12 | `proto/netd.proto`; netd Unix-socket server; Python netd client; reconciler; `ranlab up` / `ranlab down` | Privilege separation, protobuf framing, declarative reconcile loops | `up` twice is a no-op; `down` removes everything |
+| 12 ✅ | `proto/netd.md`; netd Unix-socket server; Python netd client; reconciler; `ranlab up` / `ranlab down` | Privilege separation, length-prefixed JSON framing, declarative reconcile loops | `up` twice is a no-op; `down` removes everything |
 | 13 | `tests/e2e/two-node-vlan.sh` + run it in CI | E2E testing, privileged CI, cleanup on failure | **README Phase 1 gate.** Tag `v0.1.0` |
 
 ### Track C · API service
@@ -78,13 +78,13 @@ own branch against a mock server while P15–P23 continue.
 
 | # | Phase | Concepts | Gate |
 |---|---|---|---|
-| 19 | `proto/agent.proto` (with `Subscribe`/`Deliver` for P21b) + agent hub (asyncio, one Unix socket per node, length-prefixed frames) | Protobuf, framing, socket-path identity | Test client sends Hello, hub logs it |
+| 19 | `proto/agent.md` (with `Subscribe`/`Deliver` for P21b) + agent hub (asyncio, one Unix socket per node, length-prefixed frames) | JSON framing (shared with netd), socket-path identity | Test client sends Hello, hub logs it |
 | 20 | Python SDK: `connect()` no-op, `stage`, `stage_span`, `metric`, bounded queue thread | Non-blocking design, drop-oldest queues, context managers | Stages from a dummy node show up as events |
 | 21 | Python SDK: inspectors and actions; `POST /nodes/{n}/invoke` | Pull vs push, request/response over a stream, JSON Schema | `curl invoke` returns inspector JSON |
 | 21b ⑂ | Stream routes: `streams[]` routing in the bus, `Deliver` over the agent socket, `@node.on_event`, `GET /api/v1/streams` (SSE) | Pub/sub routing, topic filters, per-consumer backpressure, SSE vs WebSocket | `smo` node prints `ru1`'s warn+ logs live |
 | 21c ⑂ | C++ SDK: C ABI core (`ranlab.h`), C++17 wrapper, lock-free bounded queue, `Watched<T>`, same conformance suite as Python | ABI stability, lock-free queues, RAII, templates, real-time-safe APIs | A C++ dummy node reports stages and serves an inspector |
 | 22 | netd capture: AF_PACKET TPACKET_V3 worker per port, per-VLAN/EtherType counters streamed to the api → `port.stats` | Raw sockets, mmap rings, VLAN auxdata, EtherTypes (eCPRI, PTP) | Counters move when nodes ping |
-| 23 | pcapng ring (libpcap dumper) + download endpoint + light decoder | Ring buffers, pcapng format, Wireshark | **README Phase 3 gate:** stages + pps over WebSocket; pcap opens in Wireshark |
+| 23 | pcapng ring (hand-written writer) + download endpoint + light decoder | Ring buffers, pcapng format, Wireshark | **README Phase 3 gate:** stages + pps over WebSocket; pcap opens in Wireshark |
 | 23b | Deep decode: `tshark -r window.pcapng -T ek` on demand via `GET /ports/{p}/decode` | Dissectors, the ek JSON format, safe subprocesses (timeouts, no shell) | eCPRI and PTP frames decoded field by field |
 
 ### Track F · Frontend (README Phase 4)
