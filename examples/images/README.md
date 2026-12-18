@@ -11,9 +11,9 @@ JOBS=4 scripts/ran-images.sh     # more parallel compile jobs if you have the RA
 
 | Image | Built from | Licence | Build time (8 cores, `JOBS=2`) |
 |---|---|---|---|
-| `ranlab-ex/open5gs:2.7.6` | [open5gs/open5gs](https://github.com/open5gs/open5gs) `v2.7.6`, plus MongoDB 7.0 from mongodb.org | AGPL-3.0 (MongoDB: SSPL) | see the Phase 31 guide |
-| `ranlab-ex/srsue:23.11` | [srsran/srsRAN_4G](https://github.com/srsran/srsRAN_4G) `release_23_11` (only `srsue`) | AGPL-3.0 | see the Phase 31 guide |
-| `ranlab-ex/ocudu-gnb:26.10` | [gitlab.com/ocudu/ocudu](https://gitlab.com/ocudu/ocudu) `release_26_10` (only `gnb`) | BSD-3-Clause | see the Phase 31 guide |
+| `ranlab-ex/open5gs:2.7.6` | [open5gs/open5gs](https://github.com/open5gs/open5gs) `v2.7.6`, plus MongoDB 7.0 from mongodb.org | AGPL-3.0 (MongoDB: SSPL) | about 4 min |
+| `ranlab-ex/srsue:23.11` | [srsran/srsRAN_4G](https://github.com/srsran/srsRAN_4G) `release_23_11` (only `srsue`) | AGPL-3.0 | about 3 min |
+| `ranlab-ex/ocudu-gnb:26.10` | [gitlab.com/ocudu/ocudu](https://gitlab.com/ocudu/ocudu) `release_26_10` (only `gnb`) | BSD-3-Clause | about 15 min |
 
 **ranlab ships these recipes, never the binaries.** The images stay on the
 machine that built them. If you push them to a registry, you are distributing

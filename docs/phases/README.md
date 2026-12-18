@@ -40,5 +40,6 @@ assumes the ones before it.
 | 28 | [Runtime link changes: VLAN move, up/down, netem](28-runtime-links.md) |
 | 29 | [Ship it: images, compose, release](29-ship-it.md) |
 | 30 | [Polish: runtime-change check, architecture, demo, 0.5.0, handover](30-polish.md) |
+| 31 | [A real 5G network: OCUDU, Open5GS, srsUE](31-ocudu.md) |
 
 Architecture decisions are in [../adr](../adr). The order of work is in [../PLAN.md](../PLAN.md).

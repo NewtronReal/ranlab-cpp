@@ -103,6 +103,7 @@ own branch against a mock server while P15–P23 continue.
 | 28 ✅ | `PATCH /links/{link}`: live VLAN move, link down/up, netem (netd requests) | Runtime reconfiguration, tc qdiscs over netlink | Ping breaks and recovers without restarting nodes |
 | 29 ✅ | Ship it: multi-arch images for api and netd (buildx), `setcap` in the netd image, `docker compose` for api + netd + web, release workflow to GHCR on tag | Multi-stage builds, multi-arch images, capabilities in containers, semantic versioning | `docker compose up` gives a working UI on a fresh machine |
 | 30 ✅ | Polish: e2e matrix green, demo GIF, architecture doc, `v0.5.0` release | Release engineering, documentation | Public repo ready to show |
+| 31 ✅ | (after the plan) A real 5G network as an example: OCUDU gNB, Open5GS core and srsUE on a ZeroMQ radio, as packages over base images built from source | Wrapping unmodified software as nodes, 5G SA attach (NGAP, GTP-U, NAS security), licence boundaries | The UE attaches and pings through GTP-U (`make ran-smoke`) |
 
 ## Company / internship version
 

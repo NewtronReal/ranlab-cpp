@@ -521,6 +521,17 @@ docker compose up -d        # released images from GHCR; `--build` builds them f
 - **State** (database, packages, agent sockets) lives in `RANLAB_STATE_DIR` (default `/var/lib/ranlab`). It is mounted at the same path inside the API container, because Docker resolves the bind mounts the API asks for on the host.
 - **Without root:** `docker compose -f compose.yaml -f compose.dry.yaml up -d --build` replaces netd with a stand-in that accepts every fabric request and reports synthetic traffic. The UI works; nodes get no lab interfaces.
 
+## A real 5G network: OCUDU, Open5GS and srsUE
+
+`examples/labs/ocudu-zmq.json` runs a 5G standalone network with no radio hardware: the [OCUDU](https://docs.ocudu.org/) gNB, the [Open5GS](https://open5gs.org/) core and srsUE, with a ZeroMQ virtual radio between gNB and UE. N2 (NGAP over SCTP), N3 (GTP-U) and the radio each get their own VLAN, so the Traffic view shows real NGAP and GTP-U.
+
+```sh
+make ran-images     # once: builds the three programs from pinned upstream source (~20 min)
+make ran-smoke      # without root: the UE attaches and pings the core through GTP-U (~15 s)
+```
+
+Then upload `examples/nodes/{open5gs-core,ocudu-gnb,srsue}` (built with `ranlab pkg build`) and deploy the lab. **It needs the real fabric** (`docker compose up`, not the dry stand-in): the nodes put their addresses on lab interfaces. Details, the licences and the known quirks: [examples/images/](examples/images/README.md) and [Phase 31](docs/phases/31-ocudu.md).
+
 ---
 
 ## Development environment (Asahi Linux, arm64)

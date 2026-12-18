@@ -4,6 +4,21 @@ Versions follow [semver](https://semver.org). A release is a `vX.Y.Z` tag: the
 release workflow checks it against the versions in the source, publishes the
 images to GHCR and attaches the compose files to a GitHub release.
 
+## Unreleased
+
+### Added
+- A 5G standalone example: `examples/labs/ocudu-zmq.json` with the packages
+  `open5gs-core`, `ocudu-gnb` and `srsue`. They are FROM base images that
+  `scripts/ran-images.sh` builds from pinned upstream source (OCUDU 26.10,
+  Open5GS 2.7.6, srsRAN 4G 23.11); ranlab ships the recipes, not the binaries.
+- `scripts/ran-smoke.sh` (`make ran-smoke`): the three nodes on Docker
+  networks without root. The UE attaches and pings the UPF through GTP-U.
+
+### Known limits
+- Running that lab under ranlab's real fabric needs root, and has not been run
+  yet. In the dry stand-in the nodes get no lab interfaces, so they fail at
+  `boot`.
+
 ## 0.5.0 (unreleased)
 
 The first release. It covers the README's four gates: a VLAN fabric, nodes with
