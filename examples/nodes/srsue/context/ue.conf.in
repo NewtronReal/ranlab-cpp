@@ -1,0 +1,55 @@
+# srsUE as a 5G SA UE with a ZeroMQ radio, rendered by ran_node.py from the
+# node's env. Based on the OCUDU srsUE tutorial's ue_zmq.conf: band 3, 10 MHz
+# (52 PRBs), and the subscriber the open5gs-core package adds.
+[rf]
+freq_offset = 0
+tx_gain = 50
+rx_gain = 40
+srate = 11.52e6
+nof_antennas = 1
+device_name = zmq
+# The UE binds its transmit port; it connects to the gNB's for receive.
+device_args = tx_port=tcp://${RADIO_ADDR}:2001,rx_port=tcp://${GNB_RADIO_ADDR}:2000,base_srate=11.52e6
+
+[rat.eutra]
+dl_earfcn = 2850
+nof_carriers = 0
+
+[rat.nr]
+bands = 3
+nof_carriers = 1
+max_nof_prb = 52
+nof_prb = 52
+
+[pcap]
+enable = none
+
+[log]
+all_level = ${LOG_LEVEL}
+phy_lib_level = none
+filename = /tmp/ue.log
+file_max_size = -1
+
+[usim]
+mode = soft
+algo = milenage
+opc = ${UE_OPC}
+k = ${UE_K}
+imsi = ${UE_IMSI}
+imei = 353490069873319
+
+[rrc]
+release = 15
+ue_category = 4
+
+[nas]
+apn = ${APN}
+apn_protocol = ipv4
+
+# No netns: the 5G tunnel lives in the node's own namespace, so its ping action uses it.
+[gw]
+ip_devname = tun_srsue
+ip_netmask = 255.255.255.0
+
+[gui]
+enable = false

@@ -1,0 +1,22 @@
+{
+  "name": "ue",
+  "defaults": {
+    "RADIO_ADDR": "10.53.3.2",
+    "GNB_RADIO_ADDR": "10.53.3.1",
+    "UE_IMSI": "001010123456780",
+    "UE_K": "00112233445566778899aabbccddeeff",
+    "UE_OPC": "63bfa50ee6523365ff14c1f45f88737d",
+    "APN": "internet",
+    "LOG_LEVEL": "warning"
+  },
+  "templates": [{ "src": "/opt/ran/ue.conf.in", "dst": "/run/ran/ue.conf" }],
+  "setup": [["/opt/ran/ue-setup.sh"]],
+  "command": ["srsue", "/run/ran/ue.conf"],
+  "stages": [
+    { "stage": "random-access", "pattern": "Random Access Complete\\.?\\s+c-rnti=(?P<crnti>0x[0-9a-fA-F]+)" },
+    { "stage": "pdu-session", "pattern": "PDU Session Establishment successful\\. IP: (?P<ip>[0-9.]+)" }
+  ],
+  "failures": [
+    { "stage": "pdu-session", "pattern": "(?i)(PDU Session Establishment (failed|reject)|Registration Reject|Received RRC Release)" }
+  ]
+}

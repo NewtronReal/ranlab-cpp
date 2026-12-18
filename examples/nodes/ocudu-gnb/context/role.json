@@ -1,0 +1,22 @@
+{
+  "name": "gnb",
+  "defaults": {
+    "AMF_ADDR": "10.53.1.2",
+    "N2_ADDR": "10.53.1.1",
+    "N3_ADDR": "10.53.2.1",
+    "RADIO_ADDR": "10.53.3.1",
+    "UE_RADIO_ADDR": "10.53.3.2",
+    "PLMN": "00101",
+    "TAC": "7",
+    "LOG_LEVEL": "warning"
+  },
+  "templates": [{ "src": "/opt/ran/gnb.yml.in", "dst": "/run/ran/gnb.yml" }],
+  "command": ["gnb", "-c", "/run/ran/gnb.yml"],
+  "stages": [
+    { "stage": "amf-connected", "pattern": "(?i)connection to AMF on (?P<amf>\\S+) completed" },
+    { "stage": "cell-up", "pattern": "(?i)gNB started" }
+  ],
+  "failures": [
+    { "stage": "amf-connected", "pattern": "(?i)(failed to connect|unable to connect|could not connect).*AMF" }
+  ]
+}

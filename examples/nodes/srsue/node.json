@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "0.1",
+  "name": "srsue",
+  "version": "0.1.0",
+  "kind": "custom",
+  "description": "srsUE (srsRAN 4G) as a 5G SA UE on a ZeroMQ virtual radio. Its ping action tests the user plane through the 5G tunnel. Needs the ranlab-ex/srsue base image (scripts/ran-images.sh).",
+  "build": { "dockerfile": "Dockerfile", "context": "context/" },
+  "runtime": {
+    "command": ["python3", "/opt/ran/ran_node.py"],
+    "capabilities": ["NET_ADMIN", "SYS_NICE"],
+    "resources": { "memoryMiB": 1024 }
+  },
+  "interfaces": [{ "name": "radio", "role": "fronthaul", "mode": "access", "vlan": 200 }],
+  "sdk": { "language": "python", "required": true },
+  "stages": ["boot", "random-access", "pdu-session"],
+  "health": { "type": "stage", "stage": "pdu-session", "timeoutSec": 240 },
+  "ui": { "icon": "phone" }
+}

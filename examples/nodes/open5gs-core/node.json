@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "0.1",
+  "name": "open5gs-core",
+  "version": "0.1.0",
+  "kind": "custom",
+  "description": "Open5GS 5G core (AMF, SMF, UPF and the rest) with one subscriber for the lab's UE. Needs the ranlab-ex/open5gs base image (scripts/ran-images.sh).",
+  "build": { "dockerfile": "Dockerfile", "context": "context/" },
+  "runtime": {
+    "command": ["python3", "/opt/ran/ran_node.py"],
+    "capabilities": ["NET_ADMIN"],
+    "resources": { "memoryMiB": 1024 }
+  },
+  "interfaces": [
+    { "name": "n2", "role": "control", "mode": "access", "vlan": 100 },
+    { "name": "n3", "role": "user-plane", "mode": "access", "vlan": 101 }
+  ],
+  "sdk": { "language": "python", "required": true },
+  "stages": ["boot", "core-ready", "gnb-connected", "ue-registered"],
+  "health": { "type": "stage", "stage": "core-ready", "timeoutSec": 120 },
+  "ui": { "icon": "server" }
+}

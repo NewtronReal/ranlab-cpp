@@ -1,0 +1,22 @@
+{
+  "schemaVersion": "0.1",
+  "name": "ocudu-gnb",
+  "version": "0.1.0",
+  "kind": "odu",
+  "description": "OCUDU gNB (CU and DU in one process) with a ZeroMQ virtual radio. Needs the ranlab-ex/ocudu-gnb base image (scripts/ran-images.sh).",
+  "build": { "dockerfile": "Dockerfile", "context": "context/" },
+  "runtime": {
+    "command": ["python3", "/opt/ran/ran_node.py"],
+    "capabilities": ["NET_ADMIN", "SYS_NICE"],
+    "resources": { "memoryMiB": 2048 }
+  },
+  "interfaces": [
+    { "name": "n2", "role": "control", "mode": "access", "vlan": 100 },
+    { "name": "n3", "role": "user-plane", "mode": "access", "vlan": 101 },
+    { "name": "radio", "role": "fronthaul", "mode": "access", "vlan": 200 }
+  ],
+  "sdk": { "language": "python", "required": true },
+  "stages": ["boot", "amf-connected", "cell-up"],
+  "health": { "type": "stage", "stage": "cell-up", "timeoutSec": 180 },
+  "ui": { "icon": "antenna" }
+}

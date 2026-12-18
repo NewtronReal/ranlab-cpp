@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "0.1",
+  "name": "ocudu-zmq",
+  "description": "A 5G standalone network: Open5GS core, OCUDU gNB and srsUE on a ZeroMQ virtual radio. N2 (NGAP over SCTP), N3 (GTP-U) and the radio each have their own VLAN. Build the base images first: scripts/ran-images.sh.",
+  "switches": [{ "name": "sw0", "driver": "linux-bridge" }],
+  "nodes": [
+    {
+      "name": "core",
+      "package": "open5gs-core@0.1.0",
+      "env": { "RAN_ADDR_n2": "10.53.1.2/24", "RAN_ADDR_n3": "10.53.2.2/24" }
+    },
+    {
+      "name": "gnb",
+      "package": "ocudu-gnb@0.1.0",
+      "env": {
+        "RAN_ADDR_n2": "10.53.1.1/24",
+        "RAN_ADDR_n3": "10.53.2.1/24",
+        "RAN_ADDR_radio": "10.53.3.1/24"
+      }
+    },
+    {
+      "name": "ue",
+      "package": "srsue@0.1.0",
+      "env": { "RAN_ADDR_radio": "10.53.3.2/24" }
+    }
+  ],
+  "links": [
+    { "node": "core", "iface": "n2", "switch": "sw0", "mode": "access", "vlan": 100 },
+    { "node": "gnb", "iface": "n2", "switch": "sw0", "mode": "access", "vlan": 100 },
+    { "node": "core", "iface": "n3", "switch": "sw0", "mode": "access", "vlan": 101 },
+    { "node": "gnb", "iface": "n3", "switch": "sw0", "mode": "access", "vlan": 101 },
+    { "node": "gnb", "iface": "radio", "switch": "sw0", "mode": "access", "vlan": 200 },
+    { "node": "ue", "iface": "radio", "switch": "sw0", "mode": "access", "vlan": 200 }
+  ]
+}

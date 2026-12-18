@@ -1,0 +1,60 @@
+{
+  "name": "core",
+  "defaults": {
+    "N2_ADDR": "10.53.1.2",
+    "N3_ADDR": "10.53.2.2",
+    "MCC": "001",
+    "MNC": "01",
+    "TAC": "7",
+    "UE_SUBNET": "10.45.0.0/16",
+    "UE_GATEWAY": "10.45.0.1",
+    "UE_IMSI": "001010123456780",
+    "UE_K": "00112233445566778899aabbccddeeff",
+    "UE_OPC": "63bfa50ee6523365ff14c1f45f88737d",
+    "APN": "internet"
+  },
+  "templates": [
+    {
+      "src": "/opt/ran/5gc.yml.in",
+      "dst": "/run/ran/5gc.yml"
+    }
+  ],
+  "setup": [
+    [
+      "/opt/ran/core-setup.sh",
+      "$UE_IMSI",
+      "$UE_K",
+      "$UE_OPC",
+      "$APN",
+      "$UE_GATEWAY/16"
+    ]
+  ],
+  "command": [
+    "/opt/ran/core-run.sh",
+    "/run/ran/5gc.yml"
+  ],
+  "stages": [
+    {
+      "stage": "core-ready",
+      "pattern": "\\[amf\\] INFO: ngap_server\\(\\) \\[(?P<ngap>[^\\]]+)\\]:38412"
+    },
+    {
+      "stage": "gnb-connected",
+      "pattern": "\\[amf\\] INFO: gNB-N2 accepted\\[(?P<gnb>[^\\]]+)\\]"
+    },
+    {
+      "stage": "ue-registered",
+      "pattern": "\\[gmm\\] INFO: \\[(?P<imsi>imsi-\\d+)\\] Registration complete"
+    }
+  ],
+  "failures": [
+    {
+      "stage": "gnb-connected",
+      "pattern": "\\[amf\\] INFO: gNB-N2\\[(?P<gnb>[^\\]]+)\\] connection refused|\\[Removed\\] Number of gNBs is now 0"
+    },
+    {
+      "stage": "ue-registered",
+      "pattern": "\\[gmm\\] WARNING: (?:\\[(?P<ue>[^\\]]+)\\] )?Authentication failure|\\[amf\\] WARNING: \\[(?P<rejected>[^\\]]+)\\] Authentication reject"
+    }
+  ]
+}
