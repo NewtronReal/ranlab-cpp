@@ -15,6 +15,7 @@ PY_SRC  := controller scripts init/tests sdk/python examples
 
 INIT_CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror
 
+.PHONY: ran-images ran-smoke
 .PHONY: all venv lint fmt test schema-check netd netd-test fabric-test init init-static init-test \
 	sdk-cpp sdk-cpp-test sdk-cpp-tsan web web-test web-gate \
 	e2e openapi serve preflight fabric-demo clean help images images-test compose-gate
@@ -125,6 +126,12 @@ images-test: ## netd image: unit tests on musl, uid, file capabilities, refuses 
 
 compose-gate: ## docker compose up (dry fabric): UI served, a lab deploys, captures, decodes
 	scripts/compose-gate.sh
+
+ran-images: ## Build the 5G base images (OCUDU, Open5GS, srsUE) from source: ~20 min once
+	scripts/ran-images.sh
+
+ran-smoke: ## 5G attach without root: core, gNB and UE on Docker networks; UE pings via GTP-U
+	scripts/ran-smoke.sh
 
 serve: ## Run ranlab-api on 127.0.0.1:8080
 	$(BIN)/ranlab serve
